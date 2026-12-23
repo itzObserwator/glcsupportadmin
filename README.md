@@ -1,13 +1,12 @@
-# GLC support console
+# GLC Support Admin
 
-## Local dashboards
+This repository opens the support admin overview at `/`. Team & access is at `/admin`.
+The admin flag is set in `next.config.ts`. No extra Vercel environment variable is needed to select the dashboard.
 
-Run the two commands from this directory in separate terminals.
+Import the main branch as a Next.js project with default build settings. Use sample data only on Vercel until shared persistent storage and production authentication are configured.
 
-| Role | Command | Local address |
-| --- | --- | --- |
-| Support executive | `npm run dev` | [Executive dashboard](http://localhost:3000) |
-| Support lead | `npm run dev:admin` | [Support admin](http://localhost:3100) |
+For local development run `npm ci` and `npm run dev:admin`, then open [Support Admin](http://localhost:3100).
+Run the executive dashboard from the separate executive repository. To share local data between the two checkouts, set `GLC_DESK_DIR` to the same absolute private directory for both servers.
 
 The admin overview combines open tickets with conversations that have no ticket. Select a workload card, owner or support area to filter the case queue. Assigning a linked case updates both the ticket and the conversation. The admin preview uses sample owners and the local ticket queue. Browser-only preview changes are separate on each port.
 
@@ -15,7 +14,7 @@ Use **Team & access** to set the first support lead password and add named execu
 
 ## Try the chat-first workflow
 
-1. Run `npm run dev` and open [Account settings](http://localhost:3000/admin) on localhost. Choose the first support lead password. Until setup, the shared inbox is a preview. The lead signs in with the agent name blank. Use **Add support agent** for named operators and select their receiving team.
+1. Run `npm run dev` and open [Team & access](http://localhost:3100/admin) on localhost. Choose the first support lead password. Until setup, the shared inbox is a preview. The lead signs in with the agent name blank. Use **Add support agent** for named operators and select their receiving team.
 2. For an end-to-end example, open **Users**, choose an account, expand **Invite customer to chat** and generate a link. Open it in a separate browser profile and send an enquiry. The private link gives access to the account’s non-sample chat history for 24 hours. Generating another link revokes the previous one. A localhost URL works on the same machine.
 3. In **Conversations**, select the enquiry, choose the support area, and reply. Choose **Resolve in chat** for a quick answer. For an investigation, choose **Raise ticket**, enter the work completed, delay reason and next update, then select **Send reference to customer**. Use **Case tools** for the account panel on smaller screens.
 4. **Sent to chat** confirms the server saved the message. **Received by customer chat** means the customer browser loaded that enquiry and acknowledged the reference. It does not confirm a human read it. Sample chats have no connected recipient.
