@@ -1,5 +1,6 @@
 "use client";
 
+import { Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Reopen } from "./Reopen";
@@ -8,6 +9,11 @@ import {
   errorMessage,
   previewMessage,
   ticketStatus,
+  supportAdmin,
+  salesPending,
+  salesReturned,
+  previewReasons,
+  displayOwner,
   sameClaim,
   checkRef,
   teams,
@@ -30,107 +36,23 @@ import { rewards, topics, type Topic } from "@/lib/supportTopics";
 import { updateTicket, useTickets, type TicketItem } from "@/lib/ticketsStore";
 import { useTransactions } from "@/lib/transactionsStore";
 
-const field =
-  "mt-1 block w-full min-w-0 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800";
-const money = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 0,
-});
-
-function CommissionGuide() {
-  const [value, setValue] = useState("");
-  const [source, setSource] = useState("split");
-  const amount = Number(value);
-  const total = Math.round(amount * 2) / 100;
-  const sourcing = Math.round(amount / 2) / 100;
-  return (
-    <details className="mt-3 rounded-xl border border-blue-100 bg-white p-3">
-      <summary className="cursor-pointer font-semibold text-[#1165a7]">
-        Commission estimate
-      </summary>
-      <p className="my-2">
-        Only completed sales with internal approval qualify. Check prior 2%
-        commitments. Calculate each sold portion separately using its final
-        price and unique sale ID.
-      </p>
-      <label>
-        Buyer source
-        <select
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-          className={field}
-        >
-          <option value="split">Two agents · proposed</option>
-          <option value="same">Same agent · proposed</option>
-          <option value="direct">GLC direct · confirmed</option>
-        </select>
-      </label>
-      <label className="mt-2 block">
-        Final sale or portion value (₹)
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          placeholder="5000000"
-          className={field}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </label>
-      {amount > 0 && Number.isSafeInteger(Math.round(amount * 100)) && (
-        <div
-          className="my-2 rounded-lg bg-blue-50 p-2 text-slate-800"
-          aria-live="polite"
-        >
-          {source === "split" && (
-            <>
-              <p>Sourcing · 0.5% · {money.format(sourcing)}</p>
-              <p>
-                Referral · 1.5% ·{" "}
-                {money.format(Math.round((total - sourcing) * 100) / 100)}
-              </p>
-            </>
-          )}
-          <strong>
-            {source === "direct"
-              ? "Sourcing"
-              : source === "same"
-                ? "Single agent"
-                : "Combined"}{" "}
-            · 2% · {money.format(total)}
-          </strong>
-          <p>Gross estimate before deductions</p>
-        </div>
-      )}
-      <p className="mt-2">
-        Use the first verified referral for the purchased property. No sale
-        means no commission or buyer reward. Escalate duplicate claims, joint
-        sourcing, inactive referrals and cancellations for review. Never reverse
-        a payout automatically.
-      </p>
-    </details>
-  );
-}
-
 export function TopicGuide({ topic }: { topic: Topic }) {
   return (
     <div className="rounded-2xl bg-[#f2f8fd] p-4 text-xs leading-relaxed text-slate-600">
       <p className="mb-1 font-semibold text-[#1165a7]">{topics[topic].queue}</p>
       <p>{topics[topic].guide}</p>
       {topic === "credits" && (
-        <>
-          <h4 className="mt-3 font-semibold text-slate-800">
-            Rewards · 1 credit = ₹1
-          </h4>
-          <ul className="mt-1 list-disc space-y-1 pl-4">
+        <details className="mt-3 rounded-xl border border-blue-100 bg-white p-3">
+          <summary className="cursor-pointer font-semibold text-[#1165a7]">
+            Reward policy · 1 credit = ₹1
+          </summary>
+          <ul className="mt-2 list-disc space-y-1 pl-4">
             {rewards.map((r) => (
               <li key={r}>{r}</li>
             ))}
           </ul>
           <p className="mt-2">Track credits separately from commission.</p>
-          <CommissionGuide />
-        </>
+        </details>
       )}
     </div>
   );
@@ -151,6 +73,10 @@ export function SupportReview({
   const desk = useDesk(),
     shared = !!ticket.creator;
   const canAssign = process.env.NEXT_PUBLIC_GLC_ADMIN === "1" && (desk.lead || desk.version === -1);
+  const salesAdmin = desk.version === -1 ? canAssign : !!desk.lead;
+  const pendingSales = !!ticket.salesApproval && ticket.stage !== "closed";
+  const [returnReason, setReturnReason] = useState("");
+  const approving = pendingSales && salesAdmin;
   const pendingHandoff = !canAssign && !!ticket.destination && !ticket.accepted;
   const scope =
     (desk.agent || "local") +
@@ -176,7 +102,8 @@ export function SupportReview({
   );
   const reference = draft.reference ?? ticket.reference ?? "",
     event = draft.event ?? ticket.rewardEvent ?? "",
-    action = pendingHandoff || (!canAssign && draft.action === "Escalated") ? "" : draft.action || "",
+    action = pendingSales ? (approving ? "Closed" : "") :
+      pendingHandoff || (ticket.salesReturn && draft.action === "Closed") || (!canAssign && draft.action === "Escalated") ? "" : draft.action || "",
     team = draft.team || ticket.destination || topics[topic].queue,
     follow = draft.follow || "";
   const edit = (key: string) => (value: string) =>
@@ -214,7 +141,7 @@ export function SupportReview({
     escalate = action === "Escalated";
   const statusField = useRef<HTMLSelectElement>(null);
   useImperativeHandle(resolveRef, () => async (resolution: string) => {
-    if (busy || closed) return false;
+    if (busy || closed || pendingSales || ticket.salesReturn) return false;
     if (pendingHandoff) throw Error("The receiving team must accept the handoff before resolving.");
     if (resolution && text && resolution !== text &&
         !(await confirmAction("Replace the existing customer message draft in Case details?", "Review resolution", "Replace draft")))
@@ -274,6 +201,46 @@ export function SupportReview({
     if (saved) notify(title);
     return saved;
   }
+  async function returnToExecutive() {
+    if (!approving || busy || !ticket.salesApproval) return;
+    const reason = shared ? await promptAction({
+      title: "Return to Executive",
+      message: "Return this ticket to " + ticket.salesApproval.by + " for corrections. The reason stays internal.",
+      inputLabel: "Reason for return",
+      inputRequired: true,
+      confirmLabel: "Return ticket",
+    }) : returnReason;
+    if (!reason?.trim()) return;
+    if (shared) return remote("returnSalesApproval", { reason: reason.trim() });
+    if (!await confirmAction(reason, "Return to Executive?", "Return ticket")) return;
+    update(salesReturned, {
+      owner: "Demo agent",
+      salesReturn: { reason, at: Date.now() },
+      salesApproval: undefined,
+      status: salesReturned,
+      statusVariant: "pending",
+    }, reason);
+    setReturnReason("");
+  }
+  async function requestApproval() {
+    if (!await confirmAction(
+      "Support Admin will take ownership of " + ticket.id + ". Only Support Admin can approve and close it. No customer message will be sent." +
+        (!shared ? " In preview, only the approval status and preset return reasons sync across dashboards." : ""),
+      "Send to Support Admin?",
+      "Send for approval",
+    )) return;
+    if (shared) return remote("requestSalesApproval", {});
+    update("Sent to Support Admin for approval", {
+      owner: supportAdmin,
+      salesReturn: undefined,
+      salesApproval: { by: "Demo agent", requestedAt: Date.now() },
+      status: salesPending,
+      statusVariant: "pending",
+      destination: undefined,
+      accepted: false,
+    });
+  }
+
   async function submit(submittedAt: number, send = false) {
     if (
       shared &&
@@ -330,7 +297,7 @@ export function SupportReview({
       (!text.trim() ||
         !(await confirmAction(
           (ticket.owner && ticket.owner !== desk.agent
-            ? "Assigned to " + ticket.owner + " · "
+            ? "Assigned to " + displayOwner(ticket.owner) + " · "
             : "") +
             "Send to " +
             ticket.submitter +
@@ -342,7 +309,7 @@ export function SupportReview({
               ? "\nNext update · " + stamp(Date.parse(follow))
               : ""),
           action === "Closed" ? "Send resolution and close" : "Send update",
-          action === "Closed" ? "Send & close" : "Send update",
+          approving ? "Approve and close" : action === "Closed" ? "Send & close" : "Send update",
         )))
     )
       return;
@@ -351,6 +318,7 @@ export function SupportReview({
         "review",
         {
           state: action,
+          approveSales: approving,
           comparison,
           note,
           reference: ref,
@@ -373,10 +341,14 @@ export function SupportReview({
     if (action === "Closed" && !text.trim())
       return notify("Enter a resolution for the customer.");
     if (action === "Closed" && !(await confirmAction(
-      text.trim(), "Post resolution and close this sample ticket?", "Resolve locally"
+      text.trim(), "Post resolution and close this sample ticket?", approving ? "Approve and close" : "Resolve locally"
     ))) return;
     const changes: Partial<TicketItem> = {
+      ...(approving && ticket.salesApproval ? {
+        salesApproval: { ...ticket.salesApproval, approvedAt: submittedAt },
+      } : {}),
       ...(action === "Closed" ? {
+        resolvedBy: salesAdmin ? supportAdmin : "Demo agent",
         messages: [...ticket.messages, {
           id: crypto.randomUUID(), sender: "agent" as const, author: user.name,
           at: submittedAt, time: stamp(submittedAt), kind: "resolution" as const,
@@ -417,7 +389,7 @@ export function SupportReview({
     }
     if (
       !update(
-        action || "Note saved",
+        approving ? "Support Admin approved and closed" : action || "Note saved",
         changes,
         [escalate ? team + " · " + follow : "", ref, event, note]
           .filter(Boolean)
@@ -475,10 +447,7 @@ export function SupportReview({
           Reset review fields to saved ticket
         </button>
       )}
-      <small>
-        {shared ? "Shared customer chat" : "Sample · local changes only"} ·{" "}
-        {ticket.outcome}
-      </small>
+      {shared && <small>Shared customer chat{ticket.outcome && " · " + ticket.outcome}</small>}
       {shared && !closed && person && (
         <label>
           Reclassify support area
@@ -568,7 +537,7 @@ export function SupportReview({
       )}
       {shared && (
         <div className="detail">
-          <strong>Raised by {ticket.creator}</strong>
+          <strong>Raised by {displayOwner(ticket.creator)}</strong>
           {ticket.investigation}
           <small>Delay · {ticket.delay}</small>
           {ticket.followUp && (
@@ -589,11 +558,43 @@ export function SupportReview({
         </div>
       )}
       <small>
-        {ticket.reason} · {remaining(ticket, now)}
+        {ticket.reason && ticket.reason + " · "}{remaining(ticket, now)}
       </small>
       {!closed && (
         <>
-          {canAssign ? (
+          {ticket.salesReturn && (
+            <div className="detail warn" role="status">
+              <strong>Returned for corrections · {stamp(ticket.salesReturn.at)}</strong>
+              <p>{ticket.salesReturn.reason}</p>
+              <small>Update the case and resubmit it for approval before closure.</small>
+            </div>
+          )}
+          {pendingSales ? (
+            <div className="detail grid gap-2" role="status">
+              <strong className="flex items-center gap-2 text-[#00629e]">
+                <ShieldCheck size={18} /> Support Admin review
+              </strong>
+              <small>Submitted by {ticket.salesApproval?.by} · {stamp(ticket.salesApproval!.requestedAt)}</small>
+              {approving ? (
+                <>
+                <button className="primary justify-self-start" onClick={() => {
+                  statusField.current?.scrollIntoView({ block: "center" });
+                  statusField.current?.focus({ preventScroll: true });
+                }}>Review for approval</button>
+                {!shared && <label>Reason for return
+                  <select className="control" value={returnReason} onChange={e => setReturnReason(e.target.value)}>
+                    <option value="">Choose a reason to return this ticket</option>
+                    {previewReasons.map(reason => <option key={reason}>{reason}</option>)}
+                  </select>
+                </label>}
+                <button type="button" className="secondary justify-self-start"
+                  disabled={busy || (!shared && !returnReason)} onClick={returnToExecutive}>
+                  Return to Executive
+                </button>
+                </>
+              ) : <p>Assigned to Support Admin. Only Support Admin can approve and close this ticket.</p>}
+            </div>
+          ) : canAssign ? (
             <label>
               Assigned to
               <select
@@ -605,9 +606,9 @@ export function SupportReview({
                     !ticket.owner ||
                     (await confirmAction(
                       "Transfer from " +
-                        ticket.owner +
+                        displayOwner(ticket.owner) +
                         " to " +
-                        (nextOwner || "Unassigned") +
+                        displayOwner(nextOwner) +
                         "?",
                       "Transfer ticket",
                       "Transfer",
@@ -624,12 +625,17 @@ export function SupportReview({
                 {Array.from(new Set([...desk.agents, ...teams, ticket.owner]))
                   .filter(Boolean)
                   .map((s) => (
-                    <option key={s}>{s}</option>
+                    <option key={s} value={s}>{displayOwner(s)}</option>
                   ))}
               </select>
             </label>
           ) : (
-            <div>Assigned to<strong className="block">{ticket.owner || "Unassigned"}</strong></div>
+            <div>Assigned to<strong className="block">{displayOwner(ticket.owner)}</strong></div>
+          )}
+          {!pendingSales && !salesAdmin && !pendingHandoff && (
+            <button className="primary self-start" disabled={busy} onClick={requestApproval}>
+              <Send size={15} /> {ticket.salesReturn ? "Resubmit for approval" : "Send to Support Admin"}
+            </button>
           )}
           <label>
             Priority
@@ -678,10 +684,11 @@ export function SupportReview({
       <AccountContext
         id={id}
         caseId={ticket.id}
+        ticketSidebar
         topic={topic}
         scope={shared ? receiptKey : undefined}
       />
-      <TopicGuide topic={topic} />
+      {topic !== "credits" && <TopicGuide topic={topic} />}
       {topic === "credits" && (
         <label>
           Reward or commission event
@@ -729,6 +736,9 @@ export function SupportReview({
           Check for duplicate requests · {t.id} · {t.status}
         </Link>
       ))}
+      {closed && ticket.salesApproval?.approvedAt && (
+        <p className="detail">Approved and closed by Support Admin · {stamp(ticket.salesApproval.approvedAt)}</p>
+      )}
       {closed && shared ? (
         <Reopen id={ticket.chatId!} ticket={ticket.id} />
       ) : closed ? (
@@ -741,6 +751,12 @@ export function SupportReview({
               status: "Reopened",
               statusVariant: "pending",
               closedAt: undefined,
+              pastApprovals: ticket.salesApproval?.approvedAt
+                ? [...(ticket.pastApprovals || []), { requestedAt: ticket.salesApproval.requestedAt, approvedAt: ticket.salesApproval.approvedAt }]
+                : ticket.pastApprovals,
+              salesApproval: undefined,
+              outcome: undefined,
+              resolvedBy: undefined,
               deadline:
                 Date.now() + (priority(ticket) === "Urgent" ? 4 : 24) * 3600000,
             })
@@ -776,8 +792,9 @@ export function SupportReview({
                 });
               }}
             >
-              <option value="">Keep {ticket.status}</option>
-              {!pendingHandoff && ["In review", "Awaiting customer", "Escalated", "Closed"].filter(s => canAssign || s !== "Escalated").map(
+              {!approving && <option value="">Keep {pendingSales ? salesPending : ticket.status}</option>}
+              {approving && <option value="Closed">Approve and close</option>}
+              {!pendingSales && !pendingHandoff && ["In review", "Awaiting customer", "Escalated", "Closed"].filter(s => (canAssign || s !== "Escalated") && (!ticket.salesReturn || s !== "Closed")).map(
                 (s) => (
                   <option key={s}>{s}</option>
                 ),
@@ -967,7 +984,7 @@ export function SupportReview({
           )}
           {(!shared || (action !== "Closed" && !escalate && !follow)) && (
             <button
-              className="secondary"
+              className={approving ? "primary" : "secondary"}
               disabled={
                 stale ||
                 busy ||
@@ -978,7 +995,7 @@ export function SupportReview({
                   requestId !== priorRequest?.id)
               }
             >
-              {shared
+              {approving ? "Approve and close" : shared
                 ? "Save internal changes"
                 : action === "Closed"
                   ? "Save resolution and close locally"
@@ -1009,7 +1026,7 @@ export function SupportReview({
                 !note.trim()
               }
             >
-              {action === "Closed"
+              {approving ? "Approve and close" : action === "Closed"
                 ? "Send resolution and close"
                 : "Send update to " + ticket.submitter}
             </button>

@@ -140,13 +140,15 @@
   box-shadow: 0 1px 3px rgba(15, 42, 63, 0.08), 0 4px 10px -4px rgba(39, 128, 196, 0.25);
 }
 .exec-filter-bar {
+  position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
   margin-top: 22px;
-  padding: 10px 14px;
+  padding: 12px 18px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid var(--surface-border, #e4ecf4);
@@ -157,9 +159,11 @@
   gap: 2px;
 }
 .exec-filter-note strong {
-  font-size: 12px;
+  font-size: 18px;
   font-weight: 600;
-  color: #16364f;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  color: #0f2a3f;
 }
 .exec-filter-note span {
   font-size: 11px;
@@ -1094,4 +1098,39 @@
   .heatmap-day,.heatmap-hours span:first-child {position:sticky;left:0;z-index:1;background:white;align-self:stretch;display:flex;align-items:center}
   .heatmap-scroll {margin-top:16px;scroll-padding-left:38px}
   .heatmap-day,.heatmap-hours,.heatmap-note {font-size:12px}
+}
+
+.analytics-help {
+  anchor-name: --analytics-help;
+  color: var(--color-primary-deep);
+  padding: 5px;
+  border-radius: 50%;
+}
+.analytics-help:is(:hover,:focus-visible) { background: var(--color-primary-tint) }
+#analytics-period-help {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  width: min(330px, 90vw);
+  padding: 14px;
+  border: 1px solid var(--surface-border-strong);
+  border-radius: 14px;
+  background: white;
+  color: #16364f;
+  font-size: 13px;
+  line-height: 1.6;
+  box-shadow: 0 10px 30px rgb(15 42 63 / 15%);
+}
+@supports (position-area: bottom) {
+  #analytics-period-help {
+    inset: auto;
+    max-height: none;
+    position-anchor: --analytics-help;
+    position-area: bottom;
+    position-try-fallbacks: flip-block;
+    margin: 6px auto;
+  }
 }

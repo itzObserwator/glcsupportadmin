@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { DatePicker } from "@/components/ui/DatePicker";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { TopBar } from "@/components/layout/TopBar";
@@ -67,8 +68,8 @@ export default function Transactions() {
                 ))}
               </select>
             </label>
-            <label>From<input className="control" type="date" value={start} max={end} onChange={e=>setStart(e.target.value)}/></label>
-            <label>To<input className="control" type="date" min={start} value={end} onChange={e=>setEnd(e.target.value)}/></label>
+            <DatePicker label="From" value={start} max={end} onChange={setStart} />
+            <DatePicker label="To" value={end} min={start} onChange={setEnd} />
             <label>Order<select className="control" value={order} onChange={e=>sort(e.target.value)}><option>Newest</option><option>Oldest</option></select></label>
             <button className="text-link" onClick={() => {
               setStart("");

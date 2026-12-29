@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   const me = await status();
   const error = (error: string) => Response.json({ error }, { status: 400 });
   if (adminHost && action === "login" && name && name !== "Support lead")
-    return error("Only the support lead can sign in to this dashboard.");
+    return error("Only the Support Admin can sign in to this dashboard.");
   const member = data?.agents?.find(
     (a) => a.name === (action === "login" ? name : me.agent),
   );
@@ -75,12 +75,12 @@ export async function POST(req: Request) {
         name.length > 60 ||
         typeof team !== "string" ||
         !teams.includes(team) ||
-        name.trim() === "Support lead" ||
+        name.trim() === "Support lead" || name.trim().toLowerCase() === "support admin" ||
         teams.includes(name.trim()) ||
         data.agents?.some((a) => a.name === name.trim())
       )
         return error(
-          "Check the lead password, unique agent name, team and new password.",
+          "Check the admin password, unique agent name, team and new password.",
         );
       const salt = randomBytes(16).toString("hex");
       store({
@@ -106,7 +106,7 @@ export async function POST(req: Request) {
         !name.trim() ||
         name.trim() === "Support lead"
       )
-        return error("Check the lead password and executive name.");
+        return error("Check the admin password and executive name.");
       const target = data.agents?.find((a) => a.name === name.trim());
       if (!target) return error("Support executive not found.");
       if (action === "deactivate") {
@@ -137,7 +137,7 @@ export async function POST(req: Request) {
           new URL(req.headers.get("origin")!).hostname,
         )
       )
-        return error("Set up the lead on localhost.");
+        return error("Set up the Support Admin on localhost.");
       if (!me.active || next.length < 12)
         return error("Sign in and choose at least 12 characters.");
       const salt = randomBytes(16).toString("hex"),

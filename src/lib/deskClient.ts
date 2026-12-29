@@ -81,7 +81,7 @@ function syncPreview(){
   const signature =
     document.cookie
       .split("; ")
-      .filter((x) => x.startsWith("glc-demo-owner-"))
+      .filter((x) => x.startsWith("glc-demo-owner-") || x.startsWith("glc-demo-sales-"))
       .sort()
       .join(";") +
     "|" +

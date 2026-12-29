@@ -9,6 +9,7 @@ import { useDesk } from "@/lib/deskClient";
 import { signOut } from "./Session";
 import {
   previewMessage,
+  displayOwner,
   waiting,
   waitingSince,
   age,
@@ -22,16 +23,18 @@ import { profile, useRecord, due, atRisk, useClock } from "@/lib/workspace";
 export function TopBar({
   title = "Dashboard",
   compactTitle,
+  hideTitle = false,
 }: {
   title?: string;
   compactTitle?: string;
+  hideTitle?: boolean;
 }) {
   const desk = useDesk();
   const tickets = useTickets(),
     txns = useTransactions(),
     now = useClock();
   const [user] = useRecord("profile", profile);
-  const identity = desk.agent || (desk.version === -1 ? (process.env.NEXT_PUBLIC_GLC_ADMIN==="1"?"Demo admin":"Demo agent") : "Account");
+  const identity = desk.lead ? "Admin" : desk.agent || (desk.version === -1 ? (process.env.NEXT_PUBLIC_GLC_ADMIN==="1"?"Demo admin":"Demo agent") : "Account");
   const [read, mark] = useRecord<string[]>("read:" + desk.agent, []);
   const [q, set] = useState(""),
     [open, show] = useState("");
@@ -99,7 +102,7 @@ export function TopBar({
     ["/", isAdmin ? "Page · Overview" : "Page · Dashboard"],
     ["/conversations", "Page · Conversations"],
     ["/tickets", "Page · Tickets"],
-    ["/investors", "Page · Users"],
+    ...(isAdmin ? [] : [["/investors", "Page · Users"]]),
     ["/transactions", "Page · Transactions"],
     ...(isAdmin ? [["/reports", "Page · Reports"]] : []),
     ["/admin", isAdmin ? "Page · Team & access" : "Page · Account"],
@@ -161,11 +164,15 @@ export function TopBar({
     : [];
   const results = allResults.slice(0, 25);
   const [failed] = useRecord<Record<string, boolean>>("reference-errors", {});
+  const roleLabel = isAdmin || desk.lead ? "Support Admin" : "Support Executive";
+  const canApproveSales = desk.lead || (isAdmin && desk.version === -1);
   const cases = tickets
     .filter(
       (t) =>
         t.stage !== "closed" &&
-        ((t.correction && t.correction.by !== desk.agent) ||
+        ((canApproveSales && t.salesApproval) ||
+          (t.salesReturn && t.owner === (desk.agent || "Demo agent") && !canApproveSales) ||
+          (t.correction && t.correction.by !== desk.agent) ||
           atRisk(t, now) ||
           (t.status === "Escalated" && !t.accepted) ||
           (t.creator && !t.sharedAt) ||
@@ -187,8 +194,8 @@ export function TopBar({
           submitter: c.account,
           status:
             x.to === desk.agent
-              ? "Assigned to you · From " + (x.from || "Unassigned")
-              : x.to || "Unassigned",
+              ? "Assigned to you · From " + displayOwner(x.from)
+              : displayOwner(x.to),
           issue: timeLabel(x.at),
         })),
     ),
@@ -203,6 +210,9 @@ export function TopBar({
     })),
     ...cases.flatMap((t) => {
       const actions: string[] = [];
+      if (canApproveSales && t.salesApproval) actions.push("Review ticket approval");
+      if (t.salesReturn && !canApproveSales && t.owner === (desk.agent || "Demo agent"))
+        actions.push("Returned for corrections");
       if (t.correction && t.correction.by !== desk.agent)
         actions.push("Review category correction");
       if (t.creator && !t.sharedAt)
@@ -240,7 +250,7 @@ export function TopBar({
   return (
     <>
       <header className="dashboard-topbar">
-        <h1 className={title === "Dashboard" ? "hidden" : ""}>
+        <h1 className={hideTitle || title === "Dashboard" ? "hidden" : ""}>
           {compactTitle ? (
             <>
               <span className="hidden md:inline">{title}</span>
@@ -251,9 +261,8 @@ export function TopBar({
           )}
         </h1>
         <div className="toolbar" ref={bar}>
-          {isAdmin && (
-            <div
-              className="topbar-search relative min-w-0 flex-1"
+          <div
+            className="topbar-search relative min-w-0 flex-1"
               onKeyDown={(e) => {
                 if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
                 const links = Array.from(
@@ -337,7 +346,6 @@ export function TopBar({
                 </div>
               )}
             </div>
-          )}
           {user.alerts && (
             <div className="relative">
               <button
@@ -446,11 +454,7 @@ export function TopBar({
               <span className="truncate text-left max-md:sr-only">
                 {identity}
                 <small className="block">
-                  {isAdmin
-                    ? "Support admin"
-                    : desk.lead
-                      ? "Support lead"
-                      : "Support executive"}
+                  {roleLabel}
                   {desk.team && " · " + desk.team}
                 </small>
               </span>
@@ -491,11 +495,7 @@ export function TopBar({
                     {identity}
                   </strong>
                   <small className="text-[#5c7488]">
-                    {isAdmin
-                      ? "Support admin"
-                      : desk.lead
-                        ? "Support lead"
-                        : "Support executive"}
+                    {roleLabel}
                     {desk.team && " · " + desk.team}
                   </small>
                 </div>

@@ -14,6 +14,8 @@ import { accounts, areas, reasons, evidence } from "@/lib/accounts";
 import { topics, type Topic } from "@/lib/supportTopics";
 import {
   supportAdmin,
+  salesPending,
+  salesReturned,
   checkRef,
   sameClaim,
   verification,
@@ -391,7 +393,7 @@ export async function POST(req: Request) {
     const done = () => {
       if (
         previousOwner !== c.owner &&
-        (previousOwner || (action === "assign" && c.owner === supportAdmin))
+        (previousOwner || c.owner === supportAdmin)
       )
         (c.transfers ??= []).push({
           from: previousOwner,
@@ -413,6 +415,26 @@ export async function POST(req: Request) {
       (action === "review" && clean(b.state) === "Escalated")
     )) return failure("Only a support admin can change ownership.", 403);
     const topic = b.topic as Topic;
+    if (t?.salesReturn && action === "review" && clean(b.state) === "Closed")
+      return failure("Resubmit the corrected ticket for approval before closing.", 409);
+    if (t?.salesApproval && !c.closed) {
+      if (action === "assign")
+        return failure("Support Admin must review this ticket before reassignment.", 409);
+      if (action === "review") {
+        const state = clean(b.state);
+        if (state === "Closed") {
+          if (!user.lead || agent === t.salesApproval.by)
+            return failure("Only the Support Admin can approve and close this ticket.", 403);
+          if (b.approveSales !== true)
+            return failure("Confirm Support Admin approval before closing.");
+        } else if (state && state !== "Priority") {
+          return failure("This ticket is awaiting Support Admin approval.", 409);
+        }
+      }
+    } else if (action === "review" && b.approveSales) {
+      return failure("There is no pending Support Admin request.", 409);
+    }
+
     if (action === "reply") {
       if (c.closed) return failure("Reopen the enquiry before replying.");
       if (
@@ -515,6 +537,9 @@ export async function POST(req: Request) {
         (t.reopens ??= []).push(now);
         t.stage = "open";
         t.status = "Reopened";
+        if (t.salesApproval?.approvedAt)
+          (t.pastApprovals ??= []).push({ requestedAt: t.salesApproval.requestedAt, approvedAt: t.salesApproval.approvedAt });
+        delete t.salesApproval;
         delete t.closedAt;
         delete t.outcome;
         delete t.resolvedBy;
@@ -632,9 +657,12 @@ export async function POST(req: Request) {
       c.reference = ref;
       return done();
     }
-    if (action === "resolve" && !t && message && c.firstReply) {
+    if (action === "resolve" && !t && message && (user.lead || c.firstReply)) {
       if (b.latest !== c.messages.at(-1)?.id)
         return failure("Review the latest message before resolving.", 409);
+      c.owner ||= agent;
+      if (!c.firstReply) c.respondedBy = agent;
+      c.firstReply ??= now;
       c.closed = now;
       c.outcome = message;
       c.resolvedBy = agent;
@@ -744,6 +772,46 @@ export async function POST(req: Request) {
       return done();
     }
     if (!t) return failure("Select a valid action.");
+    if (action === "returnSalesApproval") {
+      if (!user.lead) return failure("Support Admin access required.", 403);
+      if (!t.salesApproval || t.updated !== b.version)
+        return failure("This approval request changed. Refresh and try again.", 409);
+      const reason = clean(b.reason);
+      if (!reason) return failure("Enter a reason for returning the ticket.");
+      const executive = t.salesApproval.by;
+      const active = load()?.agents?.some(a => a.name === executive && !a.disabled);
+      c.owner = t.owner = active ? executive : "";
+      t.salesReturn = { reason, at: now };
+      delete t.salesApproval;
+      t.status = salesReturned;
+      t.statusVariant = "pending";
+      t.updated = now;
+      t.activityLog.unshift(entry("Returned for corrections", (active ? executive : "Unassigned") + " · " + reason));
+      return done();
+    }
+    if (action === "requestSalesApproval") {
+      if (user.lead) return failure("An executive must submit the request.", 403);
+      if (t.salesApproval || t.updated !== b.version)
+        return failure("Ticket changed. Review the latest details.", 409);
+      if (t.destination && !t.accepted)
+        return failure("Accept the team handoff first.", 409);
+      if (t.destination) {
+        t.activityLog.unshift(entry("Handoff ended", t.destination));
+        delete t.destination;
+        delete t.accepted;
+        delete t.acceptedAt;
+        delete t.acceptedBy;
+        delete t.escalatedBy;
+      }
+      delete t.salesReturn;
+      t.salesApproval = { by: agent, requestedAt: now };
+      c.owner = t.owner = supportAdmin;
+      t.status = salesPending;
+      t.statusVariant = "pending";
+      t.updated = now;
+      t.activityLog.unshift(entry("Sent to Support Admin for approval"));
+      return done();
+    }
     if (action === "share") {
       if (t.sharedAt && !b.again) return view(s, user);
       if (b.version !== undefined && b.version !== t.updated)
@@ -970,6 +1038,10 @@ export async function POST(req: Request) {
               (t.deadline ??
                 t.opened! + (t.priority === "Urgent" ? 4 : 24) * 3600000),
           );
+          if (t.salesApproval) {
+            t.salesApproval.approvedAt = now;
+            t.statusVariant = "success";
+          }
           t.closedAt = now;
           t.resolvedBy = agent;
           c.closed = now;
@@ -1045,7 +1117,9 @@ export async function POST(req: Request) {
       t.updated = now;
       t.activityLog.unshift(
         entry(
-          state || (message ? "Update sent" : "Note saved"),
+          state === "Closed" && t.salesApproval
+            ? "Support Admin approved and closed"
+            : state || (message ? "Update sent" : "Note saved"),
           [note, state === "Closed" ? t.outcome : ""]
             .filter(Boolean)
             .join(" · "),

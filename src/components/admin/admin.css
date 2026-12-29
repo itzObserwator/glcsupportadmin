@@ -36,11 +36,7 @@
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
-  padding: 20px 24px;
-  border-radius: 24px;
-  background: linear-gradient(120deg, #ffffff 0%, #f5faff 100%);
-  border: 1px solid var(--surface-border, #e4ecf4);
-  box-shadow: var(--surface-shadow);
+  padding: 2px 0 4px;
 }
 .lead-title,
 .lead-owner {
@@ -50,13 +46,37 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+.lead-heading h1,
 .lead-heading h2 {
-  font-size: 24px;
+  font-size: 26px;
+  font-weight: 600;
   letter-spacing: -0.04em;
-  margin-bottom: 4px;
+  line-height: 1.15;
+  color: #0f2a3f;
+}
+.lead-heading-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 1px solid var(--surface-border, #e4ecf4);
+  font-size: 11px;
+  font-weight: 500;
+  color: #526b81;
+  box-shadow: 0 1px 2px rgba(15, 42, 63, 0.03);
+}
+.lead-heading-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #2780c4;
+  box-shadow: 0 0 0 3px #eaf3fb;
 }
 .lead-cards {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 18px;
 }
 .lead-cards .kpi-card {
@@ -274,30 +294,19 @@
   gap: 5px;
   flex-wrap: wrap;
 }
-@media (min-width: 1231px) and (max-width: 1400px) {
+@media (min-width: 961px) and (max-width: 1480px) {
   .lead-cards {
-    gap: 14px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
   }
-  .lead-cards .kpi-card {
-    padding-inline: 16px;
+  .lead-cards > :nth-child(-n + 3) {
+    grid-column: span 2;
   }
-  .case-key-row {
-    gap: 4px;
-  }
-  .case-round {
-    gap: 4%;
-  }
-  .case-round svg {
-    width: 36%;
-  }
-  .case-columns {
-    gap: 2px;
-  }
-  .case-abbr {
-    width: calc((100% - 12px) / 7);
+  .lead-cards > :nth-child(n + 4) {
+    grid-column: span 3;
   }
 }
-@media (min-width: 601px) and (max-width: 1230px) {
+@media (min-width: 601px) and (max-width: 960px) {
   .lead-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -685,3 +694,62 @@
 .reply-bars .case-abbr {width:calc((100% - 36px)/7)}
 .lead-cards .dashboard-trend.urgent {color:#a02c23;background:#fceded;border-color:#f5cece}
 .lead-cards .kpi-caption {font-size:12px}
+
+@media (min-width: 1481px) {
+  .lead-view .lead-cards { gap: 14px }
+  .lead-view .lead-cards .kpi-card { padding-inline: clamp(14px, 1.3vw, 22px) }
+  .lead-cards .metric-values { container-type: inline-size }
+}
+@media (min-width: 601px) and (max-width: 960px) {
+  .lead-cards > :last-child { grid-column: 1 / -1 }
+}
+.approval-overview { align-self: start }
+.approval-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin: 12px 0 8px;
+}
+.approval-dates > select.control { width: auto; flex: 1 1 140px }
+.approval-dates .date-field { width: 154px }
+.approval-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr;
+  gap: 8px;
+  padding: 16px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  background: #f1f7fc;
+}
+.approval-summary dt { font-size: 12px; color: #456580 }
+.approval-summary dd { font-size: 20px; font-weight: 600; color: #0f2a3f }
+.approval-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.approval-request small { display: block; margin-top: 3px }
+.approval-request span:last-child { display: flex; align-items: center; color: var(--accent); white-space: nowrap }
+.approval-request:hover { background: #f6f9fc }
+@container (max-width: 265px) {
+  .lead-cards .case-abbr {
+    transform: rotate(-38deg);
+    transform-origin: center;
+    bottom: -4px;
+    white-space: nowrap;
+  }
+  .lead-cards .case-columns, .lead-cards .reply-bars { margin-bottom: 12px }
+}
+
+.approval-summary.is-empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 12px;
+}
+.approval-summary.is-empty > div { display: flex; align-items: baseline; gap: 6px }
+.approval-summary.is-empty dd { font-size: 14px }

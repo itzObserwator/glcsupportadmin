@@ -1,7 +1,8 @@
 "use client";
 
 import { showToast } from "@/components/ui/Toast";
-import {previewOwner,publishOwner} from "./previewOwners";
+import { salesPending, salesReturned, supportAdmin } from "./desk";
+import {previewOwner,publishOwner,previewApproval,publishApproval} from "./previewOwners";
 import { previewAgents } from "./previewChat";
 import { useDesk } from "./deskClient";
 import { topics, type Topic } from "./supportTopics";
@@ -63,6 +64,9 @@ export interface TicketItem {
   investigation?: string;
   sharedAt?: number;
   seenAt?: number;
+  salesReturn?: { reason: string; at: number };
+  pastApprovals?: { requestedAt: number; approvedAt: number }[];
+  salesApproval?: { by: string; requestedAt: number; approvedAt?: number };
   escalatedBy?: string;
   correction?: { by: string; topic: Topic; reference: string; reason: string };
 
@@ -519,6 +523,54 @@ function subscribe(callback: () => void) {
   };
 }
 
+function previewTicket(ticket: TicketItem): TicketItem {
+  const t = { ...ticket, owner: previewOwner(ticket.id) ?? ticket.owner };
+  const synced = previewApproval(t.id);
+  if (!synced) return t;
+  const { requestedAt, approvedAt } = synced;
+  if (synced.salesReturn) {
+    if (t.salesReturn?.at === synced.salesReturn.at) return t;
+    const { at, reason } = synced.salesReturn;
+    return {
+      ...t, salesApproval: undefined, salesReturn: synced.salesReturn,
+      stage: "open", status: salesReturned, statusVariant: "pending", updated: at,
+      closedAt: undefined, resolvedBy: undefined, outcome: undefined,
+      activityLog: [{ id: "return-" + at, title: salesReturned, meta: reason }, ...t.activityLog],
+    };
+  }
+  if (!requestedAt) {
+    if (t.salesApproval) {
+      if (t.salesApproval.approvedAt)
+        t.pastApprovals = [...(t.pastApprovals || []), { requestedAt: t.salesApproval.requestedAt, approvedAt: t.salesApproval.approvedAt }];
+      delete t.salesApproval;
+      t.stage = "open";
+      t.status = "Reopened";
+      t.statusVariant = "pending";
+      delete t.closedAt;
+      delete t.resolvedBy;
+      delete t.outcome;
+    }
+    return t;
+  }
+  if (t.salesApproval?.requestedAt === requestedAt && (t.salesApproval.approvedAt || 0) === approvedAt)
+    return t;
+  const activityLog = [...t.activityLog];
+  if (t.salesApproval?.requestedAt !== requestedAt)
+    activityLog.unshift({ id: "request-" + requestedAt, title: "Sent to Support Admin for approval", meta: "Demo agent" });
+  if (approvedAt)
+    activityLog.unshift({ id: "approval-" + approvedAt, title: "Support Admin approved and closed", meta: supportAdmin });
+  return {
+    ...t, activityLog, owner: supportAdmin, salesReturn: undefined, updated: approvedAt || requestedAt,
+    salesApproval: { by: "Demo agent", requestedAt, approvedAt: approvedAt || undefined },
+    stage: approvedAt ? "closed" : "open",
+    status: approvedAt ? "Closed" : salesPending,
+    statusVariant: approvedAt ? "success" : "pending",
+    closedAt: approvedAt || undefined,
+    resolvedBy: approvedAt ? supportAdmin : undefined,
+    destination: undefined,
+  };
+}
+
 const serverInitialQueue = () => initialQueue;
 export function useTickets(): TicketItem[] {
   const local = useSyncExternalStore(
@@ -527,7 +579,7 @@ export function useTickets(): TicketItem[] {
     serverInitialQueue,
   );
   const { tickets, version } = useDesk();
-  return version === -1 ? [...tickets, ...local.map(t=>({...t,owner:previewOwner(t.id)??t.owner}))] : tickets;
+  return version === -1 ? [...tickets, ...local.map(previewTicket)] : tickets;
 }
 
 export function updateTicket(
@@ -537,10 +589,29 @@ export function updateTicket(
   const current = readTickets();
   const previous=current.find(t=>t.id===ticketId);
   if(!previous)return false;
-  const owner=previewOwner(ticketId)??previous.owner;
-  const updated={...updater({...previous,owner}),updated:Date.now()};
+  const before = previewTicket(previous);
+  const owner = before.owner;
+  const updated = { ...updater(before), updated: Date.now() };
+  const admin = process.env.NEXT_PUBLIC_GLC_ADMIN === "1";
+  if (before.salesReturn && updated.stage === "closed") {
+    showToast("Resubmit the ticket for approval before closing.");
+    return false;
+  }
+  const returning = admin && updated.salesReturn && !updated.salesApproval && updated.owner === "Demo agent";
+  if (before.salesApproval && before.stage !== "closed" && !returning) {
+    if (updated.owner !== owner || (updated.stage === "closed"
+      ? !admin || !updated.salesApproval?.approvedAt
+      : updated.status !== salesPending)) {
+      showToast("This ticket requires Support Admin approval.");
+      return false;
+    }
+  }
   const next=current.map(t=>t.id===ticketId?updated:t);
   if(!writeTickets(next))return false;
+  if (before.salesApproval !== updated.salesApproval) {
+    publishApproval(ticketId, updated.salesApproval?.requestedAt || 0, updated.salesApproval?.approvedAt, updated.salesReturn);
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  }
   if(owner!==updated.owner){publishOwner(ticketId,updated.owner||""); window.dispatchEvent(new Event(CHANGE_EVENT))}
   return true;
 }

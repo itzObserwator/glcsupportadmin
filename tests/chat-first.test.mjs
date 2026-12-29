@@ -470,6 +470,48 @@ test("Only support can raise a ticket after responding to an enquiry", async (t)
     },
     409,
   );
+  const salesShared = await lead({ action: "share", id: newId });
+  const request = { action: "requestSalesApproval", id: newId, version: salesShared.tickets[0].updated };
+  await lead(request, 403);
+  await agent({ ...request, version: 1 }, 409);
+  const pending = await agent(request);
+  assert.equal(pending.tickets[0].salesApproval.by, "Second");
+  assert.equal(pending.tickets[0].owner, "Support lead");
+  assert.equal(pending.chats.find(c => c.id === newId).owner, "Support lead");
+  await agent(request, 409);
+  await lead({ action: "assign", id: newId, owner: "Second", previousOwner: "Support lead" }, 409);
+  const approve = {
+    ...close, id: newId, version: pending.tickets[0].updated,
+    reviewedCustomer: pending.chats.find(c => c.id === newId).messages.findLast(m => m.sender === "user").id,
+    approveSales: true,
+  };
+  await agent(approve, 403);
+  await lead({ ...approve, approveSales: false }, 400);
+  await lead({ ...approve, checks: [] }, 400);
+  const sendBack = {
+    action: "returnSalesApproval", id: newId, version: approve.version,
+    reason: "Confirm the payment reference with billing",
+  };
+  await agent(sendBack, 403);
+  await lead({ ...sendBack, reason: " " }, 400);
+  await lead({ ...sendBack, version: 1 }, 409);
+  const returned = await lead(sendBack);
+  assert.equal(returned.tickets[0].salesApproval, undefined);
+  assert.equal(returned.tickets[0].salesReturn.reason, sendBack.reason);
+  assert.equal(returned.tickets[0].owner, "Second");
+  assert.equal(returned.chats.find(c => c.id === newId).owner, "Second");
+  assert.ok(!JSON.stringify(await customer({ action: "list", token })).includes(sendBack.reason));
+  await agent({ ...approve, approveSales: false, version: returned.tickets[0].updated }, 409);
+  const resubmitted = await agent({ ...request, version: returned.tickets[0].updated });
+  assert.equal(resubmitted.tickets[0].salesReturn, undefined);
+  assert.equal(resubmitted.tickets[0].owner, "Support lead");
+  const completed = await lead({ ...approve, version: resubmitted.tickets[0].updated });
+  assert.equal(completed.tickets[0].stage, "closed");
+  assert.equal(completed.tickets[0].salesApproval.approvedAt, completed.tickets[0].closedAt);
+  assert.equal(completed.chats.find(c => c.id === newId).resolvedBy, "Support lead");
+  const again = await agent({ action: "reopen", id: newId, followUp: Date.now() + 3600000 });
+  assert.equal(again.tickets[0].salesApproval, undefined);
+  assert.equal(again.tickets[0].pastApprovals.length, 1);
   const replace = reopened.invitations["GLC-USR-1092"];
   await lead({ action: "invite", id: "GLC-USR-1092" }, 409);
   await lead({ action: "revoke", id: "GLC-USR-1092", replace });

@@ -6,16 +6,24 @@ Run the two commands from this directory in separate terminals.
 
 | Role | Command | Local address |
 | --- | --- | --- |
-| Support executive | `npm run dev` | [Executive dashboard](http://localhost:3000) |
-| Support lead | `npm run dev:admin` | [Support admin](http://localhost:3100) |
+| Support Executive | `npm run dev` | [Executive dashboard](http://localhost:3000) |
+| Support Admin | `npm run dev:admin` | [Support Admin](http://localhost:3100) |
 
 The admin overview combines open tickets with conversations that have no ticket. Select a workload card, owner or support area to filter the case queue. Assigning a linked case updates both the ticket and the conversation. The admin preview uses sample owners and the local ticket queue. Browser-only preview changes are separate on each port.
 
-Use **Team & access** to set the first support lead password and add named executives. Setting this password protects both dashboards. The admin port accepts the lead account and the executive port accepts the lead or a named executive. Each has a separate sign-in session. Both servers must use the same `GLC_DESK_DIR` for shared cases and credentials. The default is `.glc/`.
+Use **Team & access** to set the first admin password and add named executives. Setting this password protects both dashboards. The admin port accepts the lead account and the executive port accepts the lead or a named executive. Each has a separate sign-in session. Both servers must use the same `GLC_DESK_DIR` for shared cases and credentials. The default is `.glc/`.
+
+## Ticket Approvals
+
+A Support Executive selects **Send to Support Admin** in Case details. The ticket and linked chat move to the administrator. The executive can still reply. The admin opens **Ticket Approvals**, reviews evidence and chooses **Approve and close** or **Return to Executive**. Returning a ticket requires a private reason. It goes back to the submitter, or to Unassigned if their account is inactive. The executive must resubmit before closure.
+
+Pending approvals count current requests. Average approval time runs from the most recent submission to approval and excludes returned attempts. Reopening preserves completed approval cycles. Executive performance shows first replies, current closed tickets by resolver, and current overdue tickets by owner.
+
+For TKT-8905, use both localhost dashboards in the same browser profile. The sample syncs the owner, timestamps and a preset return reason index. Private text stays local. Signed-in cases use the shared desk and support written return reasons. Tickets created in tab-only sample chats stay in that tab.
 
 ## Try the chat-first workflow
 
-1. Run `npm run dev` and open [Account settings](http://localhost:3000/admin) on localhost. Choose the first support lead password. Until setup, the shared inbox is a preview. The lead signs in with the agent name blank. Use **Add support agent** for named operators and select their receiving team.
+1. Run `npm run dev` and open [Account settings](http://localhost:3000/admin) on localhost. Choose the first admin password. Until setup, the shared inbox is a preview. The lead signs in with the agent name blank. Use **Add support agent** for named operators and select their receiving team.
 2. For an end-to-end example, open **Users**, choose an account, expand **Invite customer to chat** and generate a link. Open it in a separate browser profile and send an enquiry. The private link gives access to the account’s non-sample chat history for 24 hours. Generating another link revokes the previous one. A localhost URL works on the same machine.
 3. In **Conversations**, select the enquiry, choose the support area, and reply. Choose **Resolve in chat** for a quick answer. For an investigation, choose **Raise ticket**, enter the work completed, delay reason and next update, then select **Send reference to customer**. Use **Case tools** for the account panel on smaller screens.
 4. **Sent to chat** confirms the server saved the message. **Received by customer chat** means the customer browser loaded that enquiry and acknowledged the reference. It does not confirm a human read it. Sample chats have no connected recipient.

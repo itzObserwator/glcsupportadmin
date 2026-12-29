@@ -1,4 +1,6 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
+import { DatePicker } from "@/components/ui/DatePicker";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -18,8 +20,7 @@ import {
   useTransactions,
 } from "@/lib/transactionsStore";
 import { accountId, opened, stamp, useClock } from "@/lib/workspace";
-import { MaintenanceSummary, Payment } from "./AccountContext";
-import { RestoreCredits } from "./RestoreCredits";
+import { MaintenanceSummary } from "./AccountContext";
 
 function Messages({ messages }: { messages: ThreadMsg[] }) {
   return (
@@ -30,7 +31,7 @@ function Messages({ messages }: { messages: ThreadMsg[] }) {
       {messages.map((m) => (
         <div key={m.id} className="mt-2 rounded-xl bg-white p-3">
           <small>
-            {m.author} · {m.at ? stamp(m.at) : m.time}
+            {m.sender === "agent" ? displayOwner(m.author) : m.author} · {m.at ? stamp(m.at) : m.time}
           </small>
           <p className="whitespace-pre-wrap">{m.text}</p>
           {m.attachment && (
@@ -132,7 +133,24 @@ function HistoryDialog({
     .sort((a, b) => (b.updated || opened(b)) - (a.updated || opened(a)));
   const tickets=allTickets.filter(t=>within(t.updated||opened(t))&&match(t.issue,t.id,t.reference,t.status,t.outcome,t.investigation,t.txnId));
   const ledger=useTransactions().filter(t=>t.userId===account.id);
-  const transactions=ledger.filter(t=>within(t.restoration?.at||transactionTime(t))&&match(t.txnId,t.utr,t.notes,t.creditsAmount,t.type,t.restoration?.reference,t.restoration?.reason));
+  const accountRecords = useAccountRecords().filter(r => r.account === account.id);
+  const entries = ledger
+    .map(t => ({
+      ...t,
+      records: accountRecords.filter(r =>
+        [r.id, ...(r.refs || [])].some(ref => ref === t.txnId || (t.utr && ref === t.utr))
+      ),
+    }));
+  const linkedRecords = new Set(entries.flatMap(t => t.records));
+  const standalone = accountRecords.filter(r => !linkedRecords.has(r) &&
+    match(r.title, r.id, topics[r.topic].label, ...r.details, ...(r.refs || [])));
+  const transactions = entries
+    .filter(t => within(t.restoration?.at || transactionTime(t)))
+    .filter(t => match(
+      t.txnId, t.utr, t.notes, t.creditsAmount, t.type, t.restoration?.reference,
+      t.restoration?.reason,
+      ...t.records.flatMap(r => [r.title, r.id, ...r.details, ...(r.refs || [])]),
+    ));
   const threads=chats.filter(c=>within(c.messages.at(-1)?.at||c.opened)&&match(c.id,c.reference,topics[c.topic].label,...c.messages.map(m=>m.text)));
   const timeline=[
     ...threads.map(c=>({at:c.opened,title:"Chat · "+topics[c.topic].label,detail:c.messages[0]?.text,href:"/conversations?id="+encodeURIComponent(c.id)})),
@@ -146,22 +164,21 @@ function HistoryDialog({
       try{await act("attach",current.id,{reference});status(reference+" linked to the chat.")}catch(e){status(errorMessage(e))}
     }}>{current.reference===reference?"Linked to chat":"Link to current chat"}</button>
   }
-  const accountRecords=useAccountRecords().filter(r=>r.account===account.id);
-const records=accountRecords.filter(r=>match(r.title,r.id,...r.details,...(r.refs||[]))).sort((a,b)=>a.topic.localeCompare(b.topic));
-  const invoices = accountRecords.filter(r=>r.payment&&transactions.some(t=>t.txnId===r.id));
+  const openCount = allTickets.filter(t => t.stage !== "closed").length;
+  const grantCount = ledger.filter(canRestore).length;
   const tabs = {
     Chats: threads.length, Timeline:timeline.length,
     Tickets: tickets.length,
-    Payments: transactions.length,
-    Records: records.length,
+    Transactions: transactions.length,
   };
+  const [expandedTxn, setExpandedTxn] = useState<string | null>(null);
   const [tab, select] = useState<keyof typeof tabs>("Chats");
   return (
     <Modal
       open
       title="Account history"
       onClose={close}
-      maxWidthClass="max-w-[700px]"
+      maxWidthClass={tab === "Transactions" ? "history-wide" : "max-w-[700px]"}
     >
       <div className="flex max-h-[90dvh] flex-col max-sm:overflow-y-auto text-sm [overflow-wrap:anywhere]">
         <header className="grid gap-3 border-b border-[#e6edf4] p-5">
@@ -180,7 +197,11 @@ const records=accountRecords.filter(r=>match(r.title,r.id,...r.details,...(r.ref
             <strong>
               {account.name} · {account.role}
             </strong>
-            <p>{allTickets.filter(t=>t.stage!=="closed").length} open tickets · {ledger.filter(canRestore).length} eligible grants{chats[0]&&" · Last contact "+stamp(chats[0].messages.at(-1)?.at||chats[0].opened)}</p>
+            <p>
+              {openCount} open {openCount === 1 ? "ticket" : "tickets"} ·{" "}
+              {grantCount} eligible {grantCount === 1 ? "grant" : "grants"}
+              {chats[0] && " · Last contact " + stamp(chats[0].messages.at(-1)?.at || chats[0].opened)}
+            </p>
             <p className="muted">
               {account.id} · KYC {account.kyc}
             </p>
@@ -207,8 +228,12 @@ const records=accountRecords.filter(r=>match(r.title,r.id,...r.details,...(r.ref
           aria-label={tab}
         >
           <div className="row"><input className="control" aria-label="Search account history" placeholder="Search messages, tickets or references" value={query} onChange={e=>search(e.target.value)}/>
-          {tab!=="Records" && <select className="control" aria-label="History period" value={period} onChange={e=>periodSet(e.target.value)}><option value="">All dates</option>{[7,30,90].map(n=><option key={n} value={n}>Last {n} days</option>)}<option value="custom">Custom range</option></select>}
-          {period==="custom"&&tab!=="Records"&&<><label>From<input type="date" className="control" max={to} value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" className="control" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label></>}</div>
+          <select className="control" aria-label="History period" value={period} onChange={e=>periodSet(e.target.value)}><option value="">All dates</option>{[7,30,90].map(n=><option key={n} value={n}>Last {n} days</option>)}<option value="custom">Custom range</option></select>
+          {period === "custom" && <>
+            <DatePicker label="From" max={to} value={from} onChange={setFrom} />
+            <DatePicker label="To" min={from} value={to} onChange={setTo} />
+          </>}
+          </div>
           {message&&<p role="status">{message}</p>}
           {tab==="Timeline" && timeline.map((x,i)=>(
             <Link href={x.href} className="detail detail-link" key={i}>
@@ -236,13 +261,13 @@ const records=accountRecords.filter(r=>match(r.title,r.id,...r.details,...(r.ref
                     <span className="tag">{stateOf(c, ticket)}</span>
                   </div>
                   <small>
-                    {stamp(c.opened)} · {c.owner || "Unassigned"} ·{" "}
+                    {stamp(c.opened)} · {displayOwner(c.owner)} ·{" "}
                     {c.id === current?.id ? "Current chat" : c.id}
                   </small>
                   <p>{c.messages[0]?.text}</p>
                   {c.history?.map((h, i) => (
                     <p key={i}>
-                      {stamp(h.closed)} · {h.agent} ·{" "}
+                      {stamp(h.closed)} · {displayOwner(h.agent)} ·{" "}
                       {h.resolution || h.outcome}
                     </p>
                   ))}
@@ -279,7 +304,7 @@ const records=accountRecords.filter(r=>match(r.title,r.id,...r.details,...(r.ref
                 <strong>{t.issue}</strong>
                 <small>
                   {t.opened ? stamp(t.opened) : t.createdAt} ·{" "}
-                  {t.owner || "Unassigned"}
+                  {displayOwner(t.owner)}
                 </small>
                 {t.reference && <p>Reference · {t.reference}</p>}
                 {t.investigation && <p>{t.investigation}</p>}
@@ -287,51 +312,87 @@ const records=accountRecords.filter(r=>match(r.title,r.id,...r.details,...(r.ref
                 {t.messages.length > 0 && <Messages messages={t.messages} />}
               </article>
             ))}
-          {tab === "Payments" && (
-            <>
-              {invoices.map((r) => (
-                <MaintenanceSummary key={r.id} record={r} />
-              ))}
-              {transactions.filter(t=>t.type!=="Maintenance payment").map((t) => (
-                <div key={t.txnId}>
-                  <Payment t={t} />
-                  {linkEvidence(t.txnId)}
-                  {t.creditsStatus !== "N/A" && (
-                    <RestoreCredits t={t} compact caseId={caseId || current?.id} />
-                  )}
-                </div>
-              ))}
-            </>
+          {tab === "Transactions" && transactions.length > 0 && (
+            <div className="overflow-x-auto shrink-0 rounded-xl border border-[#e4ecf4]" tabIndex={0} role="region" aria-label="Transaction history">
+              <table className="history-transactions" aria-label="Account transactions">
+                <thead>
+                  <tr>
+                    <th scope="col">Transaction &amp; date</th>
+                    <th scope="col">Type &amp; amount</th>
+                    <th scope="col">Status &amp; credits</th>
+                    <th scope="col">Transaction reason</th>
+                    <th scope="col">Linked record</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transactions.map(t => (
+                    <tr key={t.txnId} className={expandedTxn === t.txnId ? "expanded" : undefined}>
+                      <th scope="row">
+                        <Link className="text-link" href={"/transactions/" + encodeURIComponent(t.txnId) + "?back=" + backUrl + ((caseId || current?.id) ? "&case=" + encodeURIComponent(caseId || current!.id) : "")}>
+                          {t.txnId} ↗
+                        </Link>
+                        <small>{t.timestamp}</small>
+                        <button type="button" className="txn-toggle text-link"
+                          aria-expanded={expandedTxn === t.txnId}
+                          aria-label={`Details for ${t.txnId}`}
+                          onClick={() => setExpandedTxn(expandedTxn === t.txnId ? null : t.txnId)}>
+                          {expandedTxn === t.txnId ? "Hide details ↑" : "View details ↓"}
+                        </button>
+                        <div className="txn-extra">{linkEvidence(t.txnId)}</div>
+                      </th>
+                      <td>
+                        {t.type}
+                        <strong className="block mt-1 tabular-nums">{t.amount}</strong>
+                      </td>
+                      <td>
+                        <span className={`tag inline-block ${t.status === "Successful" ? "ok" : t.status === "Failed" ? "urgent" : "warn"}`}>
+                          {t.status}
+                        </span>
+                        {t.creditsStatus !== "N/A" && (
+                          <small>{t.creditsAmount} credits · {t.creditsStatus}</small>
+                        )}
+                      </td>
+                      <td className="txn-extra"><strong className="txn-label">Transaction reason</strong>{t.notes || t.type}</td>
+                      <td className="txn-extra">
+                        <strong className="txn-label">Linked record</strong>
+                        {!t.records.length && <span className="muted">—</span>}
+                        {t.records.map(r => (
+                          <details key={r.id}>
+                            <summary className="text-link">{r.id}
+                              {r.title !== t.notes && <small>{r.title}</small>}
+                            </summary>
+                            <div className="grid gap-1 py-2">
+                              {r.details.map(line => <p key={line}>{line}</p>)}
+                              {r.refs?.filter(ref => ref !== t.txnId).map(ref => (
+                                <small key={ref}>{ref}</small>
+                              ))}
+                              {r.payment && <MaintenanceSummary record={r} link={false} />}
+                              {r.id !== t.txnId && linkEvidence(r.id)}
+                            </div>
+                          </details>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-          {tab === "Records" &&
-            Array.from(new Set(records.map((r) => r.topic))).map((topic) => (
-              <details key={topic} open className="detail">
-                <summary className="cursor-pointer font-semibold">
-                  {topics[topic].label} (
-                  {records.filter((r) => r.topic === topic).length})
-                </summary>
-                <div className="stack mt-2 gap-2">
-                  {records
-                    .filter((r) => r.topic === topic)
-                    .map((r) => (
-                      <article
-                        className="rounded-xl bg-white p-3 stack gap-1"
-                        key={r.id}
-                      >
-                        <small>{r.id}</small>
-                        <strong>{r.title}</strong>
-                        {linkEvidence(r.id)}
-                        {r.details.map((line) => (
-                          <p key={line}>{line}</p>
-                        ))}
-                        {r.refs?.map((ref) => (
-                          <small key={ref}>{ref}</small>
-                        ))}
-                      </article>
-                    ))}
-                </div>
-              </details>
-            ))}
+          {tab === "Transactions" && standalone.length > 0 && (
+            <details className="detail" open={!!query.trim()}>
+              <summary className="text-link">Records without a linked transaction ({standalone.length})</summary>
+              {period && <small>These records have no transaction date. Only the search filter applies.</small>}
+              {standalone.map(r => (
+                <article key={r.id} className="grid gap-1 border-t border-[#e4ecf4] py-3">
+                  <small>{topics[r.topic].label} · {r.id}</small>
+                  <strong>{r.title}</strong>
+                  {r.details.map(line => <p key={line}>{line}</p>)}
+                  {!!r.refs?.length && <small>{r.refs.join(" · ")}</small>}
+                  {linkEvidence(r.id)}
+                </article>
+              ))}
+            </details>
+          )}
         </section>
       </div>
     </Modal>

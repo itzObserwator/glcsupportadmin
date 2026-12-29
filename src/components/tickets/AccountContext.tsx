@@ -1,4 +1,5 @@
 "use client";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { RestoreCredits } from "@/components/tickets/RestoreCredits";
 import Link from "next/link";
 import { accounts, type Evidence } from "@/lib/accounts";
@@ -36,24 +37,31 @@ export function AccountContext({
   id,
   topic,
   scope,
-  chat = false,caseId,
+  chat = false,
+  caseId,
+  ticketSidebar = false,
 }: {
   id: string;
   topic?: Topic;
   scope?: string;
-  chat?: boolean;caseId?:string;
+  chat?: boolean;
+  caseId?: string;
+  ticketSidebar?: boolean;
 }) {
   const user = accounts.find((a) => a.id === id),
     tx = useTransactions().filter((t) => t.userId === id),
     records = useAccountRecords().filter(
       (r) => r.account === id && (!topic || r.topic === topic),
     );
+  const showRecords = !ticketSidebar || topic !== "credits";
   return (
     <div className="stack">
       <div className="row between">
-        <Link className="text-link" href={"/investors?id=" + id}>
-          {id} ↗
-        </Link>
+        {!ticketSidebar && (
+          <Link className="text-link" href={"/investors?id=" + id}>
+            {id} ↗
+          </Link>
+        )}
         <span className="muted">KYC · {user?.kyc || "Unknown"}</span>
       </div>
       {chat && topic === "maintenance" ? (
@@ -70,7 +78,7 @@ export function AccountContext({
           {tx.map((t) => (
             <RestoreCredits key={t.txnId} t={t} caseId={caseId} />
           ))}
-          {records.map((r) => (
+          {showRecords && records.map((r) => (
             <div key={r.id} className="detail">
               <span className="text-link">
                 {topics[r.topic].label} · {r.id}
@@ -138,13 +146,13 @@ export function AccountContext({
               )}
             </div>
           ))}
-          {!records.length && (
+          {showRecords && !records.length && (
             <p className="muted">
               No linked {topic ? topics[topic].label.toLowerCase() : "support"}{" "}
               records available.
             </p>
           )}
-          {!chat && <details>
+          {!ticketSidebar && !chat && <details>
             <summary className="text-link">
               Payments & rewards ({tx.length})
             </summary>
@@ -154,7 +162,7 @@ export function AccountContext({
               ))}
             </div>
           </details>}
-          <small>Sample records · external confirmation unavailable</small>
+          {!ticketSidebar && <small>Sample records · external confirmation unavailable</small>}
         </>
       )}
     </div>
@@ -199,15 +207,7 @@ export function ReceiptComparison({
           onChange={(e) => setAmount(e.target.value)}
         />
       </label>
-      <label>
-        Payment date
-        <input
-          type="date"
-          className="control"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-      </label>
+      <DatePicker label="Payment date" value={date} onChange={setDate} />
       <small role="status">
         {!receipt || !amount || !date
           ? "Enter all receipt details to compare."

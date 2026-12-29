@@ -1,4 +1,5 @@
 "use client";
+import { DatePicker } from "@/components/ui/DatePicker";
 
 import Link from "next/link";
 import { useTickets } from "@/lib/ticketsStore";
@@ -10,12 +11,6 @@ import {
 
 } from "@/lib/workspace";
 import { useDesk } from "@/lib/deskClient";
-import {
-  demoNow,
-  demoTickets,
-  demoWaitingTrend,
-  type DashboardTicket,
-} from "@/lib/dashboardDemo";
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import {
@@ -25,7 +20,7 @@ import {
   animateStagger,
   prefersReducedMotion,
 } from "@/lib/motion";
-import { Ticket, Clock, MessageSquare } from "lucide-react";
+import { Ticket, Clock, MessageSquare, Info } from "lucide-react";
 import { Select } from "@/components/ui/Select";
 import { SupportAdmin } from "@/components/admin/SupportAdmin";
 import { AppShell } from "@/components/layout/AppShell";
@@ -162,73 +157,46 @@ function ExecutiveDashboard() {
     desk = useDesk(),
     clock = useClock();
   const sample = desk.version === -1;
-  const snapshotDay = new Date(demoNow).toLocaleDateString("en-GB", {
-    day: "numeric", month: "short", timeZone: "Asia/Kolkata",
-  });
   const [mine, setMine] = useState(false);
   const actor = sample ? "Demo agent" : desk.agent || "Demo agent";
-  const now = sample
-    ? demoNow
-    : allTickets.reduce(
-        (at, t) => Math.max(at, t.opened || 0, t.updated || 0, t.closedAt || 0),
-        clock,
-      );
-  const sourceTickets: DashboardTicket[] = sample
-    ? demoTickets
-    : allTickets.map((t) => ({
-        ...t,
-        opened: opened(t),
-        deadline: due(t),
-      }));
+  const now = allTickets.reduce((latest, t) => Math.max(latest, t.updated || 0, t.closedAt || 0), clock);
+  const sourceTickets = allTickets.map(t => ({
+    ...t,
+    opened: opened(t),
+    deadline: due(t),
+  }));
   const tickets = mine
     ? sourceTickets.filter((t) => t.owner === actor)
     : sourceTickets;
   const chats = desk.chats.filter((c) => !mine || c.owner === actor);
-  const openAt = (t: DashboardTicket, d: number) =>
+  const openAt = (t: (typeof tickets)[number], d: number) =>
     t.opened <= d &&
     (t.closures ?? (t.closedAt ? [t.closedAt] : [])).filter((at) => at <= d)
       .length <= (t.reopens || []).filter((at) => at <= d).length;
   const [heatIndex, focusCell] = useState(0);
   const live = tickets.filter((t) => t.stage !== "closed");
   const closed = tickets.flatMap(closureEvents).filter((x) => !x.rejected);
-  const sampleClosures = closed;
   const avg =
-    sampleClosures.reduce((n, t) => n + t.hours, 0) /
-    (sampleClosures.length || 1);
+    closed.reduce((n, t) => n + t.hours, 0) /
+    (closed.length || 1);
   const day = 86400000;
-  const days = sample
-    ? demoWaitingTrend.map((d) => d.at)
-    : Array.from({ length: 7 }, (_, i) => now - (6 - i) * day);
+  const days = Array.from({ length: 7 }, (_, i) => now - (6 - i) * day);
   const resolutionDays = days;
   const snapshots = days.map((at) =>
     at === now ? live : tickets.filter((t) => openAt(t, at)),
   );
   const pending = chats.filter(waiting);
-  const waitingBars = sample
-    ? demoWaitingTrend.map((d) => (mine ? d.mine : d.all))
-    : days.map(
-        (at) =>
-          chats.filter(
-            (c) =>
-              c.opened <= at &&
-              (!c.closed || c.closed > at) &&
-              waiting({
-                ...c,
-                messages: c.messages.filter((m) => (m.at ?? c.opened) <= at),
-              }),
-          ).length,
-      );
-  const waitingCount = sample
-    ? waitingBars.at(-1) ?? 0
-    : pending.length;
-  const waitingUnassigned = sample
-    ? mine
-      ? 0
-      : demoWaitingTrend.at(-1)?.unassigned ?? 0
-    : pending.filter((c) => !c.owner).length;
-  const sampleNote = sample
-    ? "Illustrative sample dataset (separate from the local queue)."
-    : undefined;
+  const waitingBars = days.map(at => at === now ? pending.length : chats.filter(c =>
+    c.opened <= at && (!c.closed || c.closed > at) &&
+    waiting({
+      ...c,
+      closed: undefined,
+      messages: c.messages.filter(m => (m.at ?? c.opened) <= at),
+    })
+  ).length);
+  const waitingCount = pending.length;
+  const waitingUnassigned = pending.filter(c => !c.owner).length;
+  const sampleNote = sample ? "Based on the tickets in this sample workspace." : undefined;
   const KPIS = [
     {
       label: "Open Tickets",
@@ -237,12 +205,7 @@ function ExecutiveDashboard() {
       note: sampleNote,
       icon: Ticket,
       value: live.length,
-      href:
-        !sample && live.length
-          ? mine
-            ? "/tickets?owner=" + encodeURIComponent(actor)
-            : "/tickets"
-          : undefined,
+      href: "/tickets?view=Open" + (mine ? "&owner=" + encodeURIComponent(actor) : ""),
       trend: live.filter((t) => t.deadline < now).length + " overdue",
       caption: "Open",
       unit: " open",
@@ -255,15 +218,17 @@ function ExecutiveDashboard() {
       scopeLabel: "",
       note: sampleNote,
       icon: Clock,
-      value: sampleClosures.length ? durationLabel(avg) : "—",
-      href: undefined,
-      trend: sampleClosures.length.toLocaleString("en-IN") + " solved",
+      value: closed.length ? durationLabel(avg) : "—",
+      href: closed.length
+        ? "/tickets?view=Closed" + (mine ? "&owner=" + encodeURIComponent(actor) : "")
+        : undefined,
+      trend: closed.length.toLocaleString("en-IN") + " solved",
       caption: "Mean hours",
       unit: " h",
       decimals: 1,
       barDays: resolutionDays,
       bars: resolutionDays.map((end) => {
-        const events = sampleClosures.filter(
+        const events = closed.filter(
           (x) => x.at <= end && x.at > end - day,
         );
         return events.length
@@ -275,15 +240,10 @@ function ExecutiveDashboard() {
       label: "Chats needing reply",
       period: "Current",
       scopeLabel: "",
-      note: sample
-        ? "Illustrative 7-day waiting-chat counts (preview mode)."
-        : "Waiting chats by day, grouped by current owner.",
+      note: "Waiting chats by day, grouped by current owner.",
       icon: MessageSquare,
       value: waitingCount,
-      href: !sample
-        ? "/conversations?queue=Needs%20reply" +
-          (mine ? "&owner=" + encodeURIComponent(actor) : "")
-        : undefined,
+      href: "/conversations?queue=Needs%20reply" + (mine ? "&owner=" + encodeURIComponent(actor) : ""),
       trend: waitingUnassigned + " unassigned",
       caption: "Waiting chats",
       unit: " waiting",
@@ -564,20 +524,36 @@ function ExecutiveDashboard() {
             <h1>Support overview</h1>
             <span className="exec-hero-meta">
               <i className="exec-hero-dot" aria-hidden="true" />
-              {sample ? "Sample metrics" : "Shared workspace"} · Current ownership
+              {desk.error
+                ? "Connection interrupted · Showing last known cases"
+                : sample
+                  ? "Sample workspace · Changes stay in this browser"
+                  : "Shared workspace · Updates every 5 seconds"}
             </span>
           </div>
-          <div className="exec-segment" role="group" aria-label="Workload view">
-            {["All cases", "My workload"].map((label, i) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={mine === !!i}
-                onClick={() => setMine(!!i)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="row">
+            {live.filter((t) => t.salesApproval && !t.salesApproval.approvedAt).length > 0 && (
+              <Link className="tag warn" href="/tickets?view=Ticket%20Approvals">
+                {live.filter((t) => t.salesApproval && !t.salesApproval.approvedAt).length} awaiting approval
+              </Link>
+            )}
+            {live.filter((t) => !!t.salesReturn).length > 0 && (
+              <Link className="tag urgent" href="/tickets?view=Open">
+                {live.filter((t) => !!t.salesReturn).length} returned for corrections
+              </Link>
+            )}
+            <div className="exec-segment" role="group" aria-label="Workload view">
+              {["All cases", "My workload"].map((label, i) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={mine === !!i}
+                  onClick={() => setMine(!!i)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <section
@@ -626,7 +602,7 @@ function ExecutiveDashboard() {
                             ? kpi.value
                             : undefined}
                         data-kpi-minutes={
-                          i === 1 && sampleClosures.length
+                          i === 1 && closed.length
                             ? Math.round(avg * 60)
                             : undefined
                         }
@@ -683,7 +659,7 @@ function ExecutiveDashboard() {
                       </div>
                       <div className="kpi-caption">
                         <span>{kpi.caption} · last 7 days</span>
-                        <span>{sample ? snapshotDay : "now"}</span>
+                        <span>now</span>
                       </div>
                     </>
                   ) : (
@@ -699,14 +675,53 @@ function ExecutiveDashboard() {
           })}
         </section>
 
+        <section
+          className="exec-perf-strip row between mt-4 rounded-2xl border border-[#e4ecf4] bg-white px-5 py-3 text-xs text-[#455f76]"
+          aria-label="Performance snapshot"
+        >
+          <strong className="text-[13px] font-semibold text-[#0f2a3f]">
+            {mine ? "My performance" : "Performance snapshot"}
+          </strong>
+          <div className="row gap-4 tabular-nums">
+            <Link
+              className="text-link"
+              href={"/conversations" + (mine ? "?owner=" + encodeURIComponent(actor) : "")}
+            >
+              First replies{" "}
+              <strong>
+                {desk.chats.filter((c) => !mine ? !!c.respondedBy : c.respondedBy === actor).length}
+              </strong>
+            </Link>
+            <Link
+              className="text-link"
+              href={"/tickets?view=Closed" + (mine ? "&owner=" + encodeURIComponent(actor) : "")}
+            >
+              Closed{" "}
+              <strong>{tickets.filter((t) => t.stage === "closed").length}</strong>
+            </Link>
+            <Link
+              className={live.some((t) => t.deadline < now) ? "font-semibold text-[#b42318]" : "text-link"}
+              href={"/tickets?view=Overdue" + (mine ? "&owner=" + encodeURIComponent(actor) : "")}
+            >
+              Overdue{" "}
+              <strong>{live.filter((t) => t.deadline < now).length}</strong>
+            </Link>
+          </div>
+        </section>
+
         <div className="exec-filter-bar">
           <div className="exec-filter-note">
-            <strong aria-live="polite">
-              Chart period · {windowRange.label} IST · {windowRange.grouping}
-            </strong>
-            <span>
-              Cards show the current queue and all-time resolution average. Bars cover the last seven days.
-            </span>
+            <div className="row">
+              <strong>Support analytics</strong>
+              <button type="button" className="analytics-help" aria-label="How the date range works"
+                aria-describedby="analytics-period-help" popoverTarget="analytics-period-help">
+                <Info size={16} />
+              </button>
+              <div id="analytics-period-help" popover="auto">
+                The date range applies to the charts below. Open tickets and chats needing reply show the current queue.
+                Average resolution time covers all time. The small charts above cover the last seven days.
+              </div>
+            </div>
           </div>
           <div className="row">
             {period === "Custom range" && !editing && (
@@ -741,33 +756,10 @@ function ExecutiveDashboard() {
               selectPeriod("Custom range", editing);
             }}
           >
-            <label>
-              From
-              <input
-                type="date"
-                className="control"
-                required
-                name="from"
-                max={windowRange.today}
-                value={editing.from}
-                onChange={(e) =>
-                  setEditing({ ...editing, from: e.target.value })
-                }
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="date"
-                className="control"
-                required
-                name="to"
-                min={editing.from}
-                max={windowRange.today}
-                value={editing.to}
-                onChange={(e) => setEditing({ ...editing, to: e.target.value })}
-              />
-            </label>
+            <DatePicker label="From" required max={editing.to || windowRange.today} value={editing.from}
+              onChange={from => setEditing({ ...editing, from })} />
+            <DatePicker label="To" required min={editing.from} max={windowRange.today} value={editing.to}
+              onChange={to => setEditing({ ...editing, to })} />
             <button
               type="button"
               className="secondary"
@@ -998,7 +990,7 @@ function ExecutiveDashboard() {
                 {distribution.map((channel) => (
                   <li key={channel.name}>
                     <i style={{ background: channel.color }} />
-                    {sample || mine || !channel.count ? (
+                    {!channel.count ? (
                       <span>
                         {channel.name} · {channel.count}
                       </span>
@@ -1010,7 +1002,8 @@ function ExecutiveDashboard() {
                           "&from=" +
                           start +
                           "&to=" +
-                          (until - 1)
+                          (until - 1) +
+                          (mine ? "&owner=" + encodeURIComponent(actor) : "")
                         }
                       >
                         {channel.name} · {channel.count} ↗
@@ -1249,24 +1242,9 @@ function ExecutiveDashboard() {
                 <>
                   {range} · {DAYS[dayIndex]} at {HOURS[hourIndex]} IST ·{" "}
                   {HEATMAP[dayIndex][hourIndex]} opened
-                  {slots[heatSelection].map((id) =>
-                    sample ? (
-                      <span
-                        className="ml-2 text-xs text-[#5c7488]"
-                        key={id}
-                      >
-                        {id}
-                      </span>
-                    ) : (
-                      <Link
-                        className="text-link ml-2"
-                        key={id}
-                        href={"/tickets/" + id}
-                      >
-                        {id}
-                      </Link>
-                    ),
-                  )}
+                  {slots[heatSelection].map(id => (
+                    <Link className="text-link ml-2" key={id} href={"/tickets/" + id}>{id}</Link>
+                  ))}
                 </>
               )}
             </div>

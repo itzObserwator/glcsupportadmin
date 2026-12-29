@@ -16,7 +16,6 @@ import {
   Settings,
   Ticket,
   MessageSquare,
-  Users,
   BarChart2,
   ReceiptText,
   LogOut,
@@ -35,7 +34,6 @@ const NAV_ITEMS = [
     badge: true,
   },
   { label: "Tickets", href: "/tickets", icon: Ticket, badge: true },
-  ...(adminHost ? [{ label: "Users", href: "/investors", icon: Users }] : []),
   { label: "Transactions", href: "/transactions", icon: ReceiptText },
   ...(adminHost ? [{ label: "Reports", href: "/reports", icon: BarChart2 }] : []),
   {
@@ -60,9 +58,18 @@ export function Sidebar({
   onToggleCollapse,
 }: SidebarProps) {
   const desk = useDesk();
+  const allTickets = useTickets();
   const queue = desk.agent ? desk.chats.filter(waiting).length : 0;
-  const count = useTickets().filter(
+  const count = allTickets.filter(
     (t) => desk.agent && t.stage !== "closed",
+  ).length;
+  const approvalCount = allTickets.filter(
+    (t) =>
+      desk.agent &&
+      t.stage !== "closed" &&
+      (adminHost
+        ? !!t.salesApproval && !t.salesApproval.approvedAt
+        : !!t.salesReturn && t.owner === desk.agent),
   ).length;
   const pathname = usePathname();
   const navRef = useRef<HTMLElement>(null);
@@ -241,7 +248,7 @@ export function Sidebar({
             }`}
           >
             <span className="font-[family-name:var(--font-inter)] text-[11px] font-semibold uppercase tracking-[0.18em] text-[#6d859c]">
-              {adminHost ? "Support admin" : "Workspace"}
+              {adminHost ? "Support Admin" : "Support Executive"}
             </span>
           </div>
 
@@ -296,18 +303,47 @@ export function Sidebar({
                   {item.badge && !!desk.agent && (
                     <>
                       <span
-                        className={`nav-count rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                          active
-                            ? "bg-white text-[#1165a7] ring-1 ring-[#CFE3F4] shadow-[0_1px_2px_rgba(15,42,63,0.05)]"
-                            : "bg-[#F1F6FB] text-[#4C6881] ring-1 ring-[#E2EAF2]"
-                        } ${collapsed ? "lg:hidden" : ""}`}
+                        className={`flex items-center gap-1.5 ${
+                          collapsed ? "lg:hidden" : ""
+                        }`}
                       >
-                        {item.href === "/tickets" ? count : queue}
+                        {item.href === "/tickets" && approvalCount > 0 && (
+                          <span
+                            title={
+                              adminHost
+                                ? `${approvalCount} pending approval${approvalCount === 1 ? "" : "s"}`
+                                : `${approvalCount} returned for corrections`
+                            }
+                            aria-label={
+                              adminHost
+                                ? `${approvalCount} pending approval${approvalCount === 1 ? "" : "s"}`
+                                : `${approvalCount} returned for corrections`
+                            }
+                            className={`h-2 w-2 rounded-full ${
+                              adminHost ? "bg-[#c99016]" : "bg-[#d14b4b]"
+                            }`}
+                          />
+                        )}
+                        <span
+                          className={`nav-count rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                            active
+                              ? "bg-white text-[#1165a7] ring-1 ring-[#CFE3F4] shadow-[0_1px_2px_rgba(15,42,63,0.05)]"
+                              : "bg-[#F1F6FB] text-[#4C6881] ring-1 ring-[#E2EAF2]"
+                          }`}
+                        >
+                          {item.href === "/tickets" ? count : queue}
+                        </span>
                       </span>
                       {collapsed &&
                         (item.href === "/tickets" ? count : queue) > 0 && (
                           <span
-                            className="nav-dot absolute right-2.5 top-2 hidden h-1.5 w-1.5 rounded-full bg-[#2780C4] lg:block"
+                            className={`nav-dot absolute right-2.5 top-2 hidden h-1.5 w-1.5 rounded-full lg:block ${
+                              item.href === "/tickets" && approvalCount > 0
+                                ? adminHost
+                                  ? "bg-[#c99016]"
+                                  : "bg-[#d14b4b]"
+                                : "bg-[#2780C4]"
+                            }`}
                             aria-hidden="true"
                           />
                         )}

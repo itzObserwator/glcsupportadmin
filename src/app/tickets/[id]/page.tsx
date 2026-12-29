@@ -1,11 +1,12 @@
 "use client";
+import { displayOwner, supportAdmin } from "@/lib/desk";
 import { accounts } from "@/lib/accounts";
 import {accountId} from "@/lib/workspace";
 import {AccountHistory} from "@/components/tickets/AccountHistory";
 import { previewAgent } from "@/lib/previewChat";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { TopBar } from "@/components/layout/TopBar";
 import { Thread } from "@/components/tickets/Thread";
@@ -63,6 +64,12 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
   const [copyStatus, copy] = useState("Copy ID");
   const [tab, set] = useState("Chat");
   const [mobilePane, setMobilePane] = useState<"chat" | "details">("chat");
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1280px)");
+    const resetPane = () => { if (desktop.matches) setMobilePane("chat"); };
+    desktop.addEventListener("change", resetPane);
+    return () => desktop.removeEventListener("change", resetPane);
+  }, []);
   const [chat, save] = useRecord<ThreadMsg[]>(
     "thread:" + (t.chatId || t.id),
     t.messages,
@@ -72,7 +79,7 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
   async function startResolution(draft: string) {
     if (!convo?.sample) {
       if (!await resolveRef.current?.(draft)) return false;
-      setMobilePane("details");
+      if (window.matchMedia("(max-width: 1279px)").matches) setMobilePane("details");
       return true;
     }
     if (!t.sharedAt)
@@ -96,7 +103,7 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
         convo.owner &&
         convo.owner !== (desk.agent || previewAgent) &&
         !(await confirmAction(
-          "Send a reply on a ticket assigned to " + convo.owner + "?",
+          "Send a reply on a ticket assigned to " + displayOwner(convo.owner) + "?",
           "Reply on assigned ticket",
           "Send reply",
         ))
@@ -122,44 +129,24 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
   }
   return (
     <div className="stack gap-3">
-      <div className="row xl:hidden" role="tablist" aria-label="Ticket view">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === "chat" && tab !== "Activity"}
-          className={
-            mobilePane === "chat" && tab !== "Activity" ? "primary" : "secondary"
-          }
-          onClick={() => {
-            setMobilePane("chat");
-            if (tab === "Activity") set("Chat");
-          }}
-        >
-          Chat
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === "details"}
-          className={mobilePane === "details" ? "primary" : "secondary"}
-          onClick={() => setMobilePane("details")}
-        >
-          Case details
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobilePane === "chat" && tab === "Activity"}
-          className={
-            mobilePane === "chat" && tab === "Activity" ? "primary" : "secondary"
-          }
-          onClick={() => {
-            setMobilePane("chat");
-            set("Activity");
-          }}
-        >
-          Activity
-        </button>
+      <div className="row between">
+        <div className="row" role="group" aria-label="Ticket view">
+          {["Chat", "Case details", "Activity"].map(view => {
+            const active = view === "Case details" ? mobilePane === "details" : tab === view && mobilePane === "chat";
+            return (
+              <button key={view} type="button" aria-pressed={active}
+                className={"ticket-view " + (view === "Case details" ? "ticket-details-tab " : "") +
+                  (active ? "primary" : "secondary")}
+                onClick={() => {
+                  setMobilePane(view === "Case details" ? "details" : "chat");
+                  if (view !== "Case details") set(view);
+                }}>
+                {view}
+              </button>
+            );
+          })}
+        </div>
+        {desk.version === -1 && <small>Sample workspace · No customer messages are sent</small>}
       </div>
       <div className="split" id="ticket-thread">
         <section
@@ -189,10 +176,10 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
           <span className="tag">
             {ticketStatus(t, convo)} {t.outcome}
           </span>
-          {!t.creator && <small>Sample · local only</small>}
+
           {convo && (
             <small>
-              Raised by {t.creator} · {t.tier} ·{" "}
+              Raised by {displayOwner(t.creator)} · {t.tier} ·{" "}
               {t.sharedAt
                 ? t.seenAt
                   ? "Received"
@@ -201,24 +188,12 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
             </small>
           )}
           {customer&&<AccountHistory account={customer} current={convo} caseId={t.id}/>}
-          <a className="text-link xl:hidden" href="#ticket-tools">Case details ↓</a>
+
           {t.chatId && (
             <Link className="text-link" href={"/conversations?id=" + t.chatId}>
               Open conversation →
             </Link>
           )}
-        </div>
-        <div className="row">
-          {["Chat", "Activity"].map((x) => (
-            <button
-              key={x}
-              aria-pressed={tab === x}
-              className={tab === x ? "primary" : "secondary"}
-              onClick={() => set(x)}
-            >
-              {x}
-            </button>
-          ))}
         </div>
         {tab === "Chat" && (
           <Thread
@@ -230,7 +205,7 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
             preview={convo?.sample}
             shared={!!convo && !convo.sample}
             onSend={reply}
-            onResolve={process.env.NEXT_PUBLIC_GLC_ADMIN === "1" ? undefined : startResolution}
+            onResolve={t.salesApproval || t.salesReturn || process.env.NEXT_PUBLIC_GLC_ADMIN === "1" ? undefined : startResolution}
             reply={topics[topic].reply}
             closed={t.stage === "closed"}
           />
@@ -241,7 +216,10 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
             {t.activityLog.map((a) => (
               <div key={a.id} className="detail">
                 <strong>{a.title}</strong>
-                {a.meta}
+                {a.meta
+                  .split(" · ")
+                  .map((part) => (part === supportAdmin ? displayOwner(part) : part))
+                  .join(" · ")}
               </div>
             ))}
           </div>
@@ -254,19 +232,12 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
         }
         id="ticket-tools"
       >
-        <button
-          type="button"
-          className="text-link xl:hidden"
-          onClick={() => setMobilePane("chat")}
-        >
-          ← Back to conversation
-        </button>
         {convo?.sample ? (
           <div className="stack">
-            <h2 className="section-title">Sample ticket · {t.id}</h2>
+            <h2 className="section-title">{t.id}</h2>
             <small>
               Saved in this tab only · {t.priority} priority ·{" "}
-              {t.owner || "Unassigned"}
+              {displayOwner(t.owner)}
             </small>
             <strong>
               {topics[topic].label} · {t.reason}

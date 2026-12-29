@@ -109,17 +109,17 @@ export function Session({
         />
         <h1 className="text-xl font-semibold">
           {process.env.NEXT_PUBLIC_GLC_ADMIN === "1"
-            ? "Support admin · Lead sign-in"
+            ? "Support Admin sign-in"
             : "GLC Support"}
         </h1>
         {state?.protected && process.env.NEXT_PUBLIC_GLC_ADMIN !== "1" && (
           <label>
-            Agent name
+            Executive name
             <input
               className="control"
               name="name"
               autoComplete="username"
-              placeholder="Leave blank for Support lead"
+              placeholder="Leave blank for Support Admin"
             />
           </label>
         )}
@@ -161,8 +161,8 @@ export function Session({
         )}
         <small className="text-xs leading-relaxed text-[#5c7488]">
           {state?.protected
-            ? "Contact your Support lead if you need a password reset or agent account."
-            : "Set a Support lead password in Account / Team & access on localhost to protect both dashboards."}
+            ? "Contact your Support Admin if you need a password reset or agent account."
+            : "Set a Support Admin password in Account / Team & access on localhost to protect both dashboards."}
         </small>
       </form>
     </main>

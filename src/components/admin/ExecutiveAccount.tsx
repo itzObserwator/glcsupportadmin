@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
 
 import { useContext, useState } from "react";
 import { LogOut, SquarePen, X } from "lucide-react";
@@ -63,12 +64,23 @@ function splitName(full: string) {
   };
 }
 
-export function ExecutiveAccount() {
+export function ExecutiveAccount({
+  pageTitle = "Account",
+  isAdminMode = false,
+  extraSection,
+}: {
+  pageTitle?: string;
+  isAdminMode?: boolean;
+  extraSection?: React.ReactNode;
+}) {
   const desk = useDesk();
   const locked = useContext(Protected);
   const [user, save] = useRecord("profile", profile);
 
-  const fallbackName = desk.agent || user.name || "Demo agent";
+  const fallbackName =
+    (desk.agent && displayOwner(desk.agent)) ||
+    user.name ||
+    (isAdminMode ? "Demo admin" : "Demo agent");
   const nameParts = splitName(user.firstName ? `${user.firstName} ${user.lastName || ""}` : fallbackName);
   const initialFirst = user.firstName ?? nameParts.first;
   const initialLast = user.lastName ?? nameParts.last;
@@ -85,8 +97,11 @@ export function ExecutiveAccount() {
   const [pwStatus, setPwStatus] = useState<Status>(null);
   const [pwBusy, setPwBusy] = useState(false);
 
-  const displayName =
-    desk.agent || [firstName, lastName].filter(Boolean).join(" ").trim() || "Demo agent";
+  const displayName = desk.lead
+    ? "Admin"
+    : (desk.agent && displayOwner(desk.agent)) ||
+      [firstName, lastName].filter(Boolean).join(" ").trim() ||
+      (isAdminMode ? "Demo admin" : "Demo agent");
   const initials = displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -94,11 +109,12 @@ export function ExecutiveAccount() {
     .join("")
     .slice(0, 2)
     .toUpperCase();
-  const roleLabel = desk.lead
-    ? "Support Lead"
-    : desk.team
-      ? `Support Executive · ${desk.team}`
-      : "Support Executive";
+  const roleLabel =
+    isAdminMode || desk.lead
+      ? "Support Admin"
+      : desk.team
+        ? `Support Executive · ${desk.team}`
+        : "Support Executive";
 
   function handleSaveDetails(e: React.FormEvent) {
     e.preventDefault();
@@ -142,7 +158,7 @@ export function ExecutiveAccount() {
 
   return (
     <AppShell>
-      <TopBar title="Account" />
+      <TopBar title={pageTitle} />
       <div className="workspace">
         <div className="acct-page">
           {/* Card 1: Farmland banner + overlapping avatar + identity + verified badge */}
@@ -325,7 +341,10 @@ export function ExecutiveAccount() {
             </div>
           </section>
 
-          {/* Card 4: Logout */}
+          {/* Card 4: Optional Admin roster */}
+          {extraSection}
+
+          {/* Card 5: Logout */}
           <section className="acct-card" aria-label="Logout">
             <div className="acct-logout-row">
               <span>Want to logout?</span>
@@ -390,9 +409,13 @@ export function ExecutiveAccount() {
             </button>
           </div>
           <p className="muted">
-            {desk.agent || "Preview"} ·{" "}
+            {desk.agent ? displayOwner(desk.agent) : "Preview"} ·{" "}
             {locked ? "Password required on sign-in" : "Demo access is open"}.
-            A password applies to this server.
+            {isAdminMode &&
+              !locked &&
+              " Set a Support Admin password to add agents. This also protects the executive dashboard."}{" "}
+            A password applies to this server. New chats and tickets are shared
+            on this server. Older records stay in this browser.
           </p>
           {locked && (
             <label>

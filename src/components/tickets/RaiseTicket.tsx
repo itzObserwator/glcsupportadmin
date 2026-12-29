@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
 import { previewAgent } from "@/lib/previewChat";
 import Link from "next/link";
 import { useState } from "react";
@@ -261,12 +262,12 @@ export function RaiseTicket({
                   defaultValue={owners.includes(fields.owner) ? fields.owner : owners.includes(d.agent) ? d.agent : previewAgent}
                 >
                   {owners.map((x) => (
-                    <option key={x}>{x}</option>
+                    <option key={x} value={x}>{displayOwner(x)}</option>
                   ))}
                 </select>
               </label>
             ) : (
-              <div>Assigned to<strong className="block">{c.owner || d.agent || previewAgent}</strong></div>
+              <div>Assigned to<strong className="block">{displayOwner(c.owner || d.agent || previewAgent)}</strong></div>
             )}
           </div>
           <p>

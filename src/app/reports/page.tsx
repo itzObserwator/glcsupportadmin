@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/ui/DatePicker";
+import { displayOwner } from "@/lib/desk";
 import { useSearchParams } from "next/navigation";
 import { closureEvents, due, opened } from "@/lib/workspace";
 import { useState } from "react";
@@ -150,8 +152,11 @@ export default function Reports() {
                 </option>
               ))}
             </select>
-            {custom&&<><label>From · IST<input className="control" type="date" max={endDate||today} value={startDate||today} onChange={e=>changeStart(e.target.value)}/></label>
-            <label>To · IST<input className="control" type="date" min={startDate} max={today} value={endDate||today} onChange={e=>changeEnd(e.target.value)}/></label>{start>end&&<span role="alert">Choose a valid date range.</span>}</>}
+            {custom && <>
+              <DatePicker label="From · IST" max={endDate || today} value={startDate || today} onChange={changeStart} />
+              <DatePicker label="To · IST" min={startDate} max={today} value={endDate || today} onChange={changeEnd} />
+              {start > end && <span role="alert">Choose a valid date range.</span>}
+            </>}
             <select
               className="control"
               aria-label="Support area"
@@ -179,7 +184,7 @@ export default function Reports() {
                     .concat(owner ? [owner] : []),
                 ),
               ).map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{displayOwner(x)}</option>
               ))}
             </select>
             <select

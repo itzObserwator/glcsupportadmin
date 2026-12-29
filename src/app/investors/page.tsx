@@ -42,6 +42,25 @@ export default function Users() {
   const tickets = useTickets().filter((t) => accountId(t) === id);
   const paymentCount = useTransactions().filter((t) => t.userId === id).length;
   const { chats } = useDesk();
+  if (process.env.NEXT_PUBLIC_GLC_ADMIN === "1") {
+    return (
+      <AppShell>
+        <TopBar title="Users" />
+        <div className="workspace">
+          <section className="panel stack">
+            <h2>Users directory is hidden on Support Admin</h2>
+            <p className="muted">
+              Manage customer conversations and tickets directly from the Admin
+              overview.
+            </p>
+            <Link href="/" className="secondary self-start">
+              ← Back to Overview
+            </Link>
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
   return (
     <AppShell>
       <TopBar title="Users" />

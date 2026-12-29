@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -127,7 +128,7 @@ export function AssignCase({
         </strong>
         <p className="text-sm break-words line-clamp-3">{item.issue}</p>
         <small>
-          Current owner · {item.owner || "Unassigned"}
+          Current owner · {displayOwner(item.owner)}
           {ownerDeactivated ? " (deactivated)" : ""}
         </small>
         {ownerDeactivated && (
@@ -174,7 +175,7 @@ export function AssignCase({
                 </option>
               )}
             {desk.lead && (!item.chat || item.owner === "Support lead") && (
-              <option disabled={!!item.chat}>Support lead</option>
+              <option value="Support lead" disabled={!!item.chat}>Support Admin</option>
             )}
             <optgroup label="Teams">
               {teams.map((a) => (

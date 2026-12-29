@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
 import { useSearchParams } from "next/navigation";
 import type { TicketItem } from "@/lib/ticketsStore";
 import Image from "next/image";
@@ -20,6 +21,7 @@ export function Thread({
   closed,
   shared = false,
   preview = false,
+  readOnly = process.env.NEXT_PUBLIC_GLC_ADMIN === "1",
 }: {
   thread: string;
   chatId?: string;
@@ -32,6 +34,7 @@ export function Thread({
   closed?: boolean;
   shared?: boolean;
   preview?: boolean;
+  readOnly?: boolean;
 }) {
   const agent = useDesk().agent;
   const scope = (onResolve ? "resolution:" : "draft:") + (agent || "preview") + ":" + thread;
@@ -146,7 +149,7 @@ export function Thread({
               </a>
             )}
             <small>
-              {m.author} · {m.time}
+              {m.sender === "agent" ? displayOwner(m.author) : m.author} · {m.time}
             </small>
           </div>
         ))}
@@ -163,7 +166,40 @@ export function Thread({
           New messages · jump to latest ↓
         </button>
       )}
-      {closed ? (
+      {readOnly ? (
+        <div
+          className="stack gap-2 rounded-2xl border border-[#e4ecf4] bg-[#f8fbfe] p-3"
+          aria-label="Internal notes (read-only)"
+        >
+          <div className="row between">
+            <span className="tag tag-compact">Read-only view</span>
+            <small className="font-medium text-[#8a5d00]">
+              Internal notes ({noteLog.length})
+            </small>
+          </div>
+          {noteLog.length > 0 ? (
+            <div className="flex max-h-36 flex-col gap-1.5 overflow-y-auto">
+              {noteLog.map((n) => (
+                <div
+                  key={n.id}
+                  className="rounded-xl border border-[#f2dfb0] bg-[#fffdf5] px-3 py-2 text-xs"
+                >
+                  <p className="whitespace-pre-wrap text-[#3d2d00]">
+                    {n.text}
+                  </p>
+                  <small className="text-[#8a5d00]">
+                    {displayOwner(n.author)} · {stamp(n.at)}
+                  </small>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <small className="text-[#5c7488]">
+              No internal notes for this conversation.
+            </small>
+          )}
+        </div>
+      ) : closed ? (
         <p className="tag">Closed · reopen to reply</p>
       ) : (
         <form
@@ -357,8 +393,7 @@ export function Thread({
               {composerMode === "note"
                 ? privateNote.length + "/2,000 · Internal only"
                 : draft.length +
-                  "/4,000 · " +
-                  (shared ? "Visible to customer" : "Local only")}
+                  "/4,000" + (shared ? " · Visible to customer" : "")}
             </small>
           </div>
           {composerMode === "note" ? (
@@ -375,7 +410,7 @@ export function Thread({
                           {n.text}
                         </p>
                         <small className="text-[#8a5d00]">
-                          {n.author} · {stamp(n.at)}
+                          {displayOwner(n.author)} · {stamp(n.at)}
                         </small>
                       </div>
                       <button

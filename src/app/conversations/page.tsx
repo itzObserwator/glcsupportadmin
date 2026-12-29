@@ -1,9 +1,10 @@
 "use client";
+import { displayOwner, supportAdmin } from "@/lib/desk";
 import { previewAgent } from "@/lib/previewChat";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { accounts, areas } from "@/lib/accounts";
+import { accounts } from "@/lib/accounts";
 import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { act, useDesk } from "@/lib/deskClient";
 import {
@@ -24,7 +25,6 @@ import { Thread } from "@/components/tickets/Thread";
 
 import { Modal } from "@/components/ui/Modal";
 import { AccountHistory } from "@/components/tickets/AccountHistory";
-import { AccountContext } from "@/components/tickets/AccountContext";
 import { Reopen } from "@/components/tickets/Reopen";
 import { AssignCase, assignmentLabel } from "@/components/admin/AssignCase";
 import { RaiseTicket } from "@/components/tickets/RaiseTicket";
@@ -144,12 +144,9 @@ export default function Conversations() {
               Sample workspace · Replies and tickets stay in this tab. No
               customer messages are sent.
             </small>
-            <Link href="/admin" className="text-link">
-              Set up live support →
-            </Link>
           </div>
         )}
-        <div className={process.env.NEXT_PUBLIC_GLC_ADMIN === "1" ? "chat-layout" : "chat-layout executive-inbox"}>
+        <div className="chat-layout executive-inbox">
           <aside
             aria-label="Inbox"
             className={"panel stack inbox " + (c ? "max-md:hidden" : "")}
@@ -171,7 +168,7 @@ export default function Conversations() {
             )}
             {(params.get("owner") || params.get("from")) && (
               <small>
-                {params.get("owner") || "All owners"} ·{" "}
+                {params.get("owner") ? displayOwner(params.get("owner")!) : "All owners"} ·{" "}
                 {params.get("from") && stamp(Number(params.get("from")))} –{" "}
                 {params.get("to") && stamp(Number(params.get("to")))}
               </small>
@@ -284,7 +281,7 @@ export default function Conversations() {
                     )}
                     {t && <span className="tag tag-compact">{t.id}</span>}
                     <small>
-                      {x.owner || "Unassigned"} · {topics[x.topic].label}
+                      {displayOwner(x.owner)} · {topics[x.topic].label}
                     </small>
                   </span>
                 </Link>
@@ -298,7 +295,6 @@ export default function Conversations() {
               key={c.id}
               c={c}
               back={url({ id: "",inbox:"1",queue:report ?? filter })}
-              refId={ref || ""}
             />
           ) : (
             <div className="panel stack md:col-end-[-1] md:col-start-2">
@@ -328,13 +324,11 @@ function Conversation({
   next,
   c,
   back,
-  refId,
 }: {
   outside: boolean;
   next?: string;
   c: Chat;
   back: string;
-  refId: string;
 }) {
   const d = useDesk(),
     now = useClock(),
@@ -357,15 +351,12 @@ function Conversation({
   const admin =
     process.env.NEXT_PUBLIC_GLC_ADMIN === "1" && (d.lead || d.version === -1);
   const [modal, open] = useState(false),
-    [tools, expand] = useState(false),
     [error, fail] = useState(""),
     [busy, set] = useState(false),
     [outcome, edit] = useState(""),
     [resolve, show] = useState(""),
     [again, resend] = useState(false),
     [copied, copy] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const toolsPanel = useRef<HTMLElement>(null);
   const moreMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function dismiss(e: Event) {
@@ -384,40 +375,7 @@ function Conversation({
       document.removeEventListener("keydown", dismiss);
     };
   }, []);
-  useEffect(() => {
-    if (!tools) return;
-    const trigger = opener.current;
-    const panel = toolsPanel.current!;
-    const desktop = matchMedia("(min-width: 1200px)");
-    const close = () => expand(false);
-    panel.querySelector("button")?.focus();
-    desktop.addEventListener("change", close);
-    function keyboard(e: KeyboardEvent) {
-      if (e.key === "Escape") close();
-      if (e.key !== "Tab") return;
-      const items = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          "a[href],button,input,select,textarea,summary,[tabindex]",
-        ),
-      ).filter(
-        (el) =>
-          el.tabIndex >= 0 &&
-          !el.matches(":disabled") &&
-          el.getClientRects().length,
-      );
-      if (document.activeElement === (e.shiftKey ? items[0] : items.at(-1))) {
-        e.preventDefault();
-        (e.shiftKey ? items.at(-1) : items[0])?.focus();
-      }
-    }
-    panel.addEventListener("keydown", keyboard);
-    return () => {
-      panel.removeEventListener("keydown", keyboard);
-      desktop.removeEventListener("change", close);
-      trigger?.focus({ preventScroll: true });
-    };
-  }, [tools]);
-  const agent = c.sample && d.version === -1 ? previewAgent : d.agent;
+  const agent = c.sample && d.version === -1 ? (admin ? supportAdmin : previewAgent) : d.agent;
   async function run(action: string, fields: object = {}) {
     if (busy) return false;
     if (
@@ -425,9 +383,9 @@ function Conversation({
       c.owner &&
       c.owner !== agent &&
       !(await confirmAction(
-        c.owner +
+        displayOwner(c.owner) +
           " owns this conversation. Send as " +
-          agent +
+          displayOwner(agent) +
           " and keep the current assignment?",
         "Send on assigned chat",
         "Send anyway",
@@ -452,7 +410,8 @@ function Conversation({
   const expired = !!t && (!t.followUp || t.followUp <= now);
   const active = !!agent && !c.closed;
   const canAccept = !admin && active && !c.owner;
-  const canTakeOver = admin && active && !!c.owner && c.owner !== agent;
+  const canAssign = admin && active && !t?.salesApproval;
+  const canTakeOver = admin && active && !t?.salesApproval && !!c.owner && c.owner !== agent;
   const hasMoreActions =
     canAccept ||
     canTakeOver ||
@@ -470,22 +429,11 @@ function Conversation({
           <AccountHistory account={a} current={c} />
           <small role="status">
             {c.owner
-              ? (admin ? "Assigned to " : "Handler · ") + c.owner
+              ? (admin ? "Assigned to " : "Handler · ") + displayOwner(c.owner)
               : admin
                 ? "Unassigned"
                 : "Claim now or reply directly"}
           </small>
-          {admin && (
-            <button
-              className="text-link case-tools-toggle"
-              ref={opener}
-              aria-expanded={tools}
-              aria-controls="case-tools"
-              onClick={() => expand(!tools)}
-            >
-              {tools ? "Chat" : "Case tools"}
-            </button>
-          )}
         </div>
         <div className="row between">
           <div className="row">
@@ -499,28 +447,41 @@ function Conversation({
             </small>
           </div>
           <div className="row">
-            {active && !t && (
-              <>
+            {admin ? (
+              canAssign && (
                 <button
+                  type="button"
                   className="primary"
-                  disabled={!c.firstReply || busy}
-                  onClick={() => {
-                    fail("");
-                    show(c.messages.at(-1)!.id);
-                  }}
+                  disabled={busy || !!d.error}
+                  onClick={() => setAssigning(assignment)}
                 >
-                  Resolve in chat
+                  {assignmentLabel(c.owner, true)}
                 </button>
-                <button
-                  className="secondary"
-                  disabled={!c.firstReply || busy}
-                  onClick={() => open(true)}
-                >
-                  Raise ticket
-                </button>
-              </>
+              )
+            ) : (
+              active && !t && (
+                <>
+                  <button
+                    className="primary"
+                    disabled={!c.firstReply || busy}
+                    onClick={() => {
+                      fail("");
+                      show(c.messages.at(-1)!.id);
+                    }}
+                  >
+                    Resolve in chat
+                  </button>
+                  <button
+                    className="secondary"
+                    disabled={!c.firstReply || busy}
+                    onClick={() => open(true)}
+                  >
+                    Raise ticket
+                  </button>
+                </>
+              )
             )}
-            {t && !admin && (
+            {t && (
               <Link className="text-link" href={"/tickets/" + t.id}>
                 Review ticket {t.id} →
               </Link>
@@ -549,7 +510,7 @@ function Conversation({
                         if (moreMenu.current) moreMenu.current.open = false;
                         if (
                           await confirmAction(
-                            "Take over this conversation from " + c.owner + "?",
+                            "Take over this conversation from " + displayOwner(c.owner) + "?",
                             "Take over chat",
                             "Take over",
                           )
@@ -585,7 +546,7 @@ function Conversation({
             <summary>Previous outcomes ({c.history.length})</summary>
             {c.history.map((h) => (
               <p key={h.closed}>
-                {stamp(h.closed)} · {h.agent} · {h.outcome} ·{" "}
+                {stamp(h.closed)} · {displayOwner(h.agent)} · {h.outcome} ·{" "}
                 {h.rating ? h.rating + "/5" : "Unrated"}
               </p>
             ))}
@@ -716,12 +677,12 @@ function Conversation({
           </details>
         )}
         {error && <p role="alert">{error}</p>}
-        {active && !c.firstReply && (
+        {active && !admin && !c.firstReply && (
           <small>
             Send a reply first to resolve this chat or raise a ticket.
           </small>
         )}
-        <div className={"thread-desktop-only" + (tools ? " is-hidden" : "")}>
+        <div className="thread-desktop-only">
           <Thread
             chatId={c.id}
             topic={c.topic}
@@ -790,92 +751,6 @@ function Conversation({
             </div>
           </div>
         </Modal>
-      )}
-      {admin && (
-        <aside
-          id="case-tools"
-          aria-label="Case tools"
-          ref={toolsPanel}
-          role={tools ? "dialog" : undefined}
-          aria-modal={tools || undefined}
-          className={"panel stack case-tools " + (tools ? "expanded" : "")}
-        >
-          <div className="row between">
-            <h2>Case tools</h2>
-            <button
-              className="text-link case-tools-toggle"
-              onClick={() => expand(false)}
-            >
-              Back to chat
-            </button>
-          </div>
-          {c.transfers?.at(-1)?.reason && <div className="detail"><strong>Transfer summary</strong>{c.transfers.at(-1)?.reason}</div>}
-          <label>
-            Support area
-            <select
-              className="control"
-              aria-label="Support area"
-              disabled={!active || !!t}
-              value={c.topic}
-              onChange={(e) => run("topic", { topic: e.target.value })}
-            >
-              {areas(a.role).map((x) => (
-                <option key={x} value={x}>
-                  {topics[x].label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="stack gap-1.5">
-            <span className="text-[13px] font-medium">Assigned to</span>
-            <div className="row between">
-              <span className="text-sm text-[#455f76]">
-                {c.owner || "Unassigned"}
-              </span>
-              {admin && active && (
-                <button
-                  type="button"
-                  className="secondary btn-compact"
-                  disabled={busy || !!d.error}
-                  onClick={() => setAssigning(assignment)}
-                >
-                  {assignmentLabel(c.owner, true)}
-                </button>
-              )}
-            </div>
-          </div>
-          {active && !t && (
-            <form
-              className="stack"
-              key={c.topic+":"+c.reference}
-              onSubmit={(e) => {
-                e.preventDefault();
-                run("attach", {
-                  reference: new FormData(e.currentTarget).get("reference"),
-                });
-              }}
-            >
-              <label>
-                {topics[c.topic].reference}
-                <input
-                  className="control"
-                  name="reference"
-                  defaultValue={c.reference || refId}
-                />
-              </label>
-              <button className="secondary">Link evidence</button>
-              {c.reference && <small>Linked · {c.reference}</small>}
-            </form>
-          )}
-          {error && <p role="alert">{error}</p>}
-          {t && (
-            <Link href={"/tickets/" + t.id} className="text-link">
-              Review ticket {t.followUp && " · update by " + stamp(t.followUp)} →
-            </Link>
-          )}
-          <AccountContext id={c.account} topic={c.topic} caseId={c.id} chat />
-
-        </aside>
       )}
       {assigning && (
         <AssignCase

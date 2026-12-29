@@ -52,7 +52,6 @@ function AccountTransactionHistory({
   caseParam?: string;
 }) {
   const rows = all.filter((x) => x.userId === accountId);
-  const isAdmin = process.env.NEXT_PUBLIC_GLC_ADMIN === "1";
   return (
     <section className="panel stack" aria-label="Account transaction history">
       <div className="row between">
@@ -68,7 +67,7 @@ function AccountTransactionHistory({
           {rows.map((x) => {
             const active = x.txnId === activeId;
             const state = fulfillment(x, now);
-            const eligible = !isAdmin && canRestore(x) && !x.restoration;
+            const eligible = canRestore(x) && !x.restoration;
             return (
               <Link
                 key={x.txnId}
