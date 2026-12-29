@@ -43,6 +43,7 @@ type Fields = {
   topic?: Topic;
   owner?: string;
   previousOwner?: string;
+  latest?: string;
   reference?: string;
   reason?: string;
   issue?: string;
@@ -77,6 +78,12 @@ export function previewAction(
   const chat = next.chats.find((c) => c.id === id);
   if (!chat?.sample || desk.version !== -1 || desk.agent)
     throw Error("Select a sample chat.");
+  const admin = process.env.NEXT_PUBLIC_GLC_ADMIN === "1";
+  const actorName = admin ? supportAdmin : previewAgent;
+  if (!admin && (
+    (action === "assign" && (chat.owner || fields.owner !== previewAgent)) ||
+    (action === "raise" && fields.owner && fields.owner !== (chat.owner || previewAgent))
+  )) throw Error("Only a support admin can change ownership.");
   const ticket = next.tickets.find((t) => t.chatId === id);
   const now = Date.now();
   const text = fields.text?.trim() || "";
@@ -89,7 +96,7 @@ export function previewAction(
     chat.messages.push({
       id: crypto.randomUUID(),
       sender: "agent",
-      author: previewAgent,
+      author: actorName,
       time: timeLabel(now),
       at: now,
       text,
@@ -106,8 +113,8 @@ export function previewAction(
   switch (action) {
     case "reply": {
       if (!text && !fields.attachment) throw Error("Enter a reply.");
-      chat.owner ||= previewAgent;
-      chat.respondedBy ??= previewAgent;
+      chat.owner ||= actorName;
+      chat.respondedBy ??= actorName;
       chat.firstReply ??= now;
       if (ticket && fields.fulfill) {
         const last = ticket.commitments?.at(-1);
@@ -137,7 +144,7 @@ export function previewAction(
         throw Error("Complete the issue, investigation and reason for delay.");
       const error = checkRef(chat.account, chat.topic, reference, true);
       if (error) throw Error(error);
-      chat.owner = fields.owner || chat.owner || previewAgent;
+      chat.owner = fields.owner || chat.owner || actorName;
       chat.reference = reference;
       const account = accounts.find((a) => a.id === chat.account)!;
       const due = future();
@@ -145,7 +152,7 @@ export function previewAction(
       const sample: TicketItem = {
         id: "TKT-DEMO-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
         chatId: id,
-        creator: previewAgent,
+        creator: actorName,
         owner: chat.owner,
         topic: chat.topic,
         issue,
@@ -236,18 +243,49 @@ export function previewAction(
       chat.reference = reference;
       break;
     }
-    case "resolve":
-      if (!chat.firstReply || ticket || !text)
-        throw Error("Reply first and enter a resolution.");
+    case "resolveTicket":
+      if (!ticket?.sharedAt || ticket.stage === "closed" || !text || text.length > 4000)
+        throw Error("Share the ticket reference and enter a resolution of up to 4,000 characters.");
+      if (fields.latest !== chat.messages.at(-1)?.id)
+        throw Error("Review the latest message before resolving.");
+      ticket.stage = "closed";
+      ticket.status = "Closed";
+      ticket.statusVariant = "success";
+      ticket.closedAt = now;
+      ticket.outcome = "Resolved";
+      ticket.resolvedBy = actorName;
+      (ticket.closures ??= []).push(now);
+      ticket.lastReply = timeLabel(now);
+      ticket.activityLog.unshift({ id: crypto.randomUUID(), title: "Resolved in chat", meta: timeLabel(now) });
       chat.closed = now;
       chat.outcome = text;
-      chat.resolvedBy = previewAgent;
+      chat.resolvedBy = actorName;
+      add(text, "resolution");
+      break;
+    case "resolve":
+      if ((!admin && !chat.firstReply) || ticket || !text)
+        throw Error("Reply first and enter a resolution.");
+      chat.owner ||= actorName;
+      chat.respondedBy ??= actorName;
+      chat.firstReply ??= now;
+      chat.closed = now;
+      chat.outcome = text;
+      chat.resolvedBy = actorName;
       add(text, "resolution");
       break;
     case "reopen":
+      if (ticket) {
+        ticket.stage = "open";
+        ticket.status = "Reopened";
+        ticket.statusVariant = "pending";
+        delete ticket.closedAt;
+        delete ticket.outcome;
+        delete ticket.resolvedBy;
+        (ticket.reopens ??= []).push(now);
+      }
       chat.closed = undefined;
       chat.reopened = now;
-      chat.owner = previewAgent;
+      chat.owner ||= actorName;
       chat.outcome = undefined;
       add("Conversation reopened.");
       break;

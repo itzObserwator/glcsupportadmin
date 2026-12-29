@@ -6,6 +6,16 @@ import { INITIAL_TRANSACTIONS } from "./ledger";
 
 // Both dashboards use the existing lead identity for admin ownership.
 export const supportAdmin = "Support lead";
+export const salesPending = "Awaiting ticket approval";
+export const salesReturned = "Returned for corrections";
+export const previewReasons = [
+  "Add the missing transaction reference.",
+  "Verify the account and supporting evidence.",
+  "Clarify the proposed resolution.",
+];
+export function displayOwner(name?: string) {
+  return name === supportAdmin ? "Support Admin" : name || "Unassigned";
+}
 
 export type Chat = {
   id: string;
@@ -69,6 +79,7 @@ export function previewMessage(m?: ThreadMsg) {
   return m?.text || (m?.attachment ? fileLabel(m.attachment) : "");
 }
 export function ticketStatus(t: TicketItem, c?: Chat) {
+  if (t.salesApproval && !t.salesApproval.approvedAt) return salesPending + (c && waiting(c) ? " · Needs reply" : "");
   if (!c || !waiting(c) || t.status === "Needs reply") return t.status;
   return t.status === "Awaiting customer"
     ? "Needs reply"

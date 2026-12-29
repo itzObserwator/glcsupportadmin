@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { DatePicker } from "@/components/ui/DatePicker";
+import { chartRange, type Period } from "@/lib/chartRange";
 import { useSearchParams } from "next/navigation";
 import { MetricValues } from "@/components/MetricValues";
 import { ExpandableText } from "@/components/ui/ExpandableText";
@@ -22,6 +24,7 @@ import {
 } from "@/lib/motion";
 import {
   ArrowUpRight,
+  ClipboardCheck,
   ChevronRight,
   Clock3,
   Inbox,
@@ -36,6 +39,7 @@ import { AssignCase, assignmentLabel } from "./AssignCase";
 import { accounts } from "@/lib/accounts";
 import {
   age,
+  displayOwner,
   previewMessage,
   teams,
   waiting,
@@ -50,11 +54,11 @@ import { due, priority, stamp, useClock } from "@/lib/workspace";
 import {WorkloadTrend} from "./WorkloadTrend";
 import "./admin.css";
 
-const unassigned = "Unassigned";
+
 function flagClass(label: string) {
   if (["Overdue", "Urgent", "Update due"].includes(label)) return "flag-urgent";
   if (
-    ["Needs reply", "Approval", "Handoff", "Reference pending"].includes(label)
+    ["Needs reply", "Category correction", "Ticket approval", "Handoff", "Reference pending"].includes(label)
   )
     return "flag-pending";
   return "";
@@ -80,14 +84,15 @@ function caseList(tickets: TicketItem[], chats: Chat[], now: number) {
     const late = !!deadline && deadline <= now;
     const follow = !!ticket?.followUp && ticket.followUp <= now;
     const handoff = !!ticket?.destination && !ticket.accepted;
-    const approval = !!ticket?.correction;
+    const approval = !!ticket?.correction || !!ticket?.salesApproval;
     const unshared = !!ticket?.creator && !ticket.sharedAt;
     const urgent = !!ticket && priority(ticket) === "Urgent";
     const labels = [
       reply && "Needs reply",
       late && "Overdue",
       follow && "Update due",
-      approval && "Approval",
+      ticket?.salesApproval && "Ticket approval",
+      ticket?.correction && "Category correction",
       handoff && "Handoff",
       unshared && "Reference pending",
       urgent && "Urgent",
@@ -113,7 +118,8 @@ function caseList(tickets: TicketItem[], chats: Chat[], now: number) {
         Overdue: late,
         "Update due": follow,
         Handoffs: handoff,
-        Approvals: approval,
+        "Category Corrections": !!ticket?.correction,
+        "Ticket Approvals": !!ticket?.salesApproval,
         "Reference pending": unshared,
         Urgent: urgent,
       },
@@ -148,7 +154,8 @@ const groups: Group[] = [
   "Overdue",
   "Update due",
   "Handoffs",
-  "Approvals",
+  "Category Corrections",
+  "Ticket Approvals",
   "Reference pending",
   "Urgent",
 ];
@@ -160,15 +167,16 @@ export function SupportAdmin() {
   const now = useClock();
   return (
     <AppShell>
-      <TopBar title="Support admin" compactTitle="Admin" />
+      <TopBar title="Support Admin" compactTitle="Admin" hideTitle />
       <div className="lead-view">
         {!desk.version || !now ? (
           <p role="status">{desk.error || "Loading support cases…"}</p>
         ) : !desk.lead && desk.version !== -1 ? (
-          <p>Sign in as Support lead to manage this workspace.</p>
+          <p>Sign in as Support Admin to manage this workspace.</p>
         ) : (
           <Overview
             key={params.toString()}
+            allTickets={tickets}
             cases={caseList(tickets, desk.chats, now)}
             now={now}
           />
@@ -178,14 +186,17 @@ export function SupportAdmin() {
   );
 }
 
-function Overview({ cases, now }: { cases: Case[]; now: number }) {
+function Overview({ cases, now, allTickets }: { cases: Case[]; now: number; allTickets: TicketItem[] }) {
   const desk = useDesk();
   const sample = desk.version === -1;
   const rootRef = useRef<HTMLDivElement>(null);
   const queue = useRef<HTMLElement>(null);
   const params = useSearchParams();
+  const requestedGroup = params.get("queue");
   const [group, setGroup] = useState<Group>(
-    groups.find((g) => g === params.get("queue")) || "All open",
+    requestedGroup === "Sales approvals" ? "Ticket Approvals" :
+    requestedGroup === "Approvals" ? "Category Corrections" :
+    groups.find(g => g === requestedGroup) || "All open",
   );
   const [owner, setOwner] = useState(params.get("owner") || "");
   const [area, setArea] = useState(params.get("area") || "");
@@ -315,6 +326,21 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
     "#case-queue";
   const count = (g: Group) => cases.filter((c) => c.group[g]).length;
   const tickets = cases.filter((c) => c.ticket).length;
+  const requests = cases.filter(c => c.ticket?.salesApproval)
+    .sort((a, b) => a.ticket!.salesApproval!.requestedAt - b.ticket!.salesApproval!.requestedAt);
+  const [period, setPeriod] = useState<Period | "All time">("All time");
+  const [dates, setDates] = useState(() => chartRange(now, "Last 30 days").dates);
+  const range = chartRange(now, period === "All time" ? "Today" : period, dates);
+  const inPeriod = (at: number) => period === "All time" || (at >= range.start && at < range.until);
+  const visibleRequests = requests.filter(c => inPeriod(c.ticket!.salesApproval!.requestedAt));
+  const approved = allTickets.flatMap(t => {
+    const current = t.salesApproval;
+    const past = t.pastApprovals || [];
+    return current?.approvedAt
+      ? [...past, { requestedAt: current.requestedAt, approvedAt: current.approvedAt }]
+      : past;
+  }).filter(a => inPeriod(a.approvedAt));
+  const meanTime = approved.reduce((sum, a) => sum + Math.max(0, a.approvedAt - a.requestedAt), 0) / Math.max(1, approved.length);
   const cards = [
     {
       group: "All open",
@@ -349,6 +375,12 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
       label: "Overdue tickets",
       icon: Clock3,
       badge: "of " + tickets + (tickets === 1 ? " ticket" : " tickets"),
+    },
+    {
+      group: "Ticket Approvals",
+      label: "Pending approvals",
+      icon: ClipboardCheck,
+      badge: requests.length ? "To review" : "All caught up",
     },
   ] as const;
   const activeExecutives = desk.agents.filter((a) => a !== "Support lead");
@@ -387,14 +419,15 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
         c.id,
         c.chat?.id,
         c.ticket?.reference,
-        c.owner,
+        displayOwner(c.owner),
+        c.ticket?.salesApproval?.by,
         topics[c.topic].label,
       ]
         .join(" ")
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
-  const selectedRows=list.slice(0,limit).filter(c=>Object.hasOwn(picked,c.id));
+  const selectedRows=list.slice(0,limit).filter(c=>!c.ticket?.salesApproval && Object.hasOwn(picked,c.id));
   async function bulkAssign(){
     if(!validRecipient||saving||!selectedRows.length||!await confirmAction("Assign "+selectedRows.length+" selected cases to "+validRecipient+"? Linked chats and tickets move together.","Assign cases","Assign"))return;
     save(true);
@@ -426,14 +459,15 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
     <div ref={rootRef} data-gsap-root="" className="contents">
       <div className="lead-heading">
         <div>
-          <h2>Team overview</h2>
-          <p>
+          <h1>Team overview</h1>
+          <span className="lead-heading-meta">
+            <i className="lead-heading-dot" aria-hidden="true" />
             {desk.error
               ? "Connection interrupted · Showing last known cases"
               : sample
                 ? "Sample workspace · Changes stay in this browser"
                 : "Shared workspace · Updates every 5 seconds"}
-          </p>
+          </span>
         </div>
         <Link className="primary" href="/admin">
           <UserRoundCog size={16} />
@@ -485,7 +519,7 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
                     {g!=="Unassigned"?<span className={"dashboard-trend "+(g==="Overdue"&&total?"urgent":"")}>{badge}</span>:<span className="dashboard-trend">{badge}</span>}
                   </span>
                 </span>
-                {g === "All open" ? (
+                {g === "All open" || g === "Ticket Approvals" ? (
                   <CaseColumns areas={breakdown} />
                 ) : g === "Unassigned" ? (
                   <AssignmentDonut unassigned={total} total={cases.length} />
@@ -521,7 +555,7 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
               {count("Unassigned")} unassigned <ChevronRight size={14} />
             </button>
           </div>
-          <p>Open cases by current owner · Team queues marked <em>Team</em> · Availability not tracked in preview</p>
+          <p>Open cases by current owner · Team queues marked <em>Team</em></p>
             <Link className="text-link" href={"/reports?section=team&owner="+encodeURIComponent(owner)}>{owner && teamSet.has(owner) ? "Team queue report ↗" : "Team performance ↗"}</Link>
           <div className="lead-roster">
             <div className="lead-person">
@@ -542,14 +576,14 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
               >
                 <span>
                   <b className={avatarTone(w.name)}>
-                    {w.name
+                    {displayOwner(w.name)
                       .split(" ")
                       .map((n) => n[0])
                       .join("")
                       .slice(0, 2)
                       .toUpperCase()}
                   </b>
-                  {w.name}
+                  {displayOwner(w.name)}
                   {teamSet.has(w.name) && (
                     <em className="lead-team-tag not-italic">Team</em>
                   )}
@@ -565,6 +599,42 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
               </button>
             ))}
           </div>
+        </section>
+        <section className="approval-overview" aria-label="Ticket approval analytics">
+          <div className="lead-title">
+            <h2>Ticket Approvals</h2>
+            <Link href="/tickets?queue=approvals">View full queue <ArrowUpRight size={15} /></Link>
+          </div>
+          <div className="approval-dates">
+            <select className="control" aria-label="Approval period" value={period}
+              onChange={e => setPeriod(e.target.value as typeof period)}>
+              {["All time", "Today", "Last 7 days", "Last 30 days", "Last 90 days", "This month", "Last month", "Custom range"].map(option =>
+                <option key={option}>{option}</option>)}
+            </select>
+            {period === "Custom range" && <>
+              <DatePicker label="From" value={dates.from} max={dates.to} required
+                onChange={from => setDates({ ...dates, from: from || dates.to })} />
+              <DatePicker label="To" value={dates.to} min={dates.from} max={range.today} required
+                onChange={to => setDates({ ...dates, to: to || dates.from })} />
+            </>}
+          </div>
+          <p>Pending by submission date · Approved by decision date · IST</p>
+          <dl className={visibleRequests.length ? "approval-summary" : "approval-summary is-empty"} aria-live="polite">
+            <div><dt>Pending</dt><dd>{visibleRequests.length}</dd></div>
+            <div><dt>Approved</dt><dd>{approved.length}</dd></div>
+            <div><dt>Avg. approval time</dt><dd>{approved.length ? age(meanTime) : "—"}</dd></div>
+          </dl>
+          {visibleRequests.slice(0, 4).map(c => (
+            <Link className="approval-request" key={c.id} href={c.link + "?back=" + encodeURIComponent(back)}>
+              <span><strong>{c.id} · {c.name}</strong><small>Submitted by {c.ticket!.salesApproval!.by}</small></span>
+              <span>{age(now - c.ticket!.salesApproval!.requestedAt)} <ChevronRight size={15} /></span>
+            </Link>
+          ))}
+          {!visibleRequests.length && (
+            <p className="approval-empty">
+              {requests.length ? "No pending requests in this period." : "No tickets awaiting approval."}
+            </p>
+          )}
         </section>
         <section>
           <div className="lead-title">
@@ -593,6 +663,28 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
             ))}
           </div>
         </section>
+        <section>
+          <div className="lead-title">
+            <h2>Executive performance</h2>
+            <Link href="/reports?section=team">Team report <ArrowUpRight size={15} /></Link>
+          </div>
+          <p>Active executives · First replies, latest closures and currently overdue tickets</p>
+          {activeExecutives.length ? (
+            <div className="lead-roster">
+              <div className="lead-person">
+                <span>Executive</span><span>First replies</span><span>Closed</span><span>Overdue</span>
+              </div>
+              {activeExecutives.map(name => (
+                <Link key={name} className="lead-person" href={"/reports?section=team&owner=" + encodeURIComponent(name)}>
+                  <span>{name}</span>
+                  <span>{desk.chats.filter(c => c.respondedBy === name).length}</span>
+                  <span>{allTickets.filter(t => t.stage === "closed" && t.resolvedBy === name).length}</span>
+                  <span>{workload.find(w => w.name === name)?.overdue || 0}</span>
+                </Link>
+              ))}
+            </div>
+          ) : <p>No active executives.</p>}
+        </section>
       </div>
       <section
         id="case-queue"
@@ -608,7 +700,7 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
           <button onClick={() => filter("All open")}>Clear filters</button>
         </div>
         <div className="row mb-3">
-        <button className="text-link" disabled={saving} onClick={()=>pick(selectedRows.length?{}:Object.fromEntries(list.slice(0,limit).map(c=>[c.id,c.owner])))}>{selectedRows.length?"Clear selection":"Select visible cases"}</button>
+        <button className="text-link" disabled={saving} onClick={()=>pick(selectedRows.length?{}:Object.fromEntries(list.slice(0,limit).filter(c=>!c.ticket?.salesApproval).map(c=>[c.id,c.owner])))}>{selectedRows.length?"Clear selection":"Select visible cases"}</button>
         {selectedRows.length>0&&<><select className="control max-w-xs" aria-label="Assign selected to" disabled={saving} value={validRecipient} onChange={e=>choose(e.target.value)}><option value="">Choose executive</option>{activeExecutives.map(n=><option key={n}>{n}</option>)}</select>
         <button className="primary" disabled={!validRecipient||saving||!!desk.error} onClick={bulkAssign}>{saving?"Assigning…":"Assign selected ("+selectedRows.length+")"}</button></>}
         </div>
@@ -653,7 +745,7 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
           >
             <option value="">All owners</option>
             {owners.map((o) => (
-              <option key={o}>{o}</option>
+              <option key={o} value={o}>{displayOwner(o)}</option>
             ))}
           </select>
         </div>
@@ -674,7 +766,7 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
             )}
             {owner && (
               <button className="text-link" onClick={() => setOwner("")}>
-                Clear {owner} ×
+                Clear {displayOwner(owner)} ×
               </button>
             )}
             {search.trim() && (
@@ -743,8 +835,10 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
               ) : null}
             </div>
             <div className="lead-owner">
-              <label className="row"><input type="checkbox" disabled={saving} aria-label={"Select "+c.name+" "+c.id} checked={Object.hasOwn(picked,c.id)} onChange={e=>{const next={...picked};if(e.target.checked)next[c.id]=c.owner;else delete next[c.id];pick(next)}}/>{c.owner || unassigned}</label>
-              <button
+              <label className="row"><input type="checkbox" disabled={saving || !!c.ticket?.salesApproval} aria-label={"Select "+c.name+" "+c.id} checked={Object.hasOwn(picked,c.id)} onChange={e=>{const next={...picked};if(e.target.checked)next[c.id]=c.owner;else delete next[c.id];pick(next)}}/>{displayOwner(c.owner)}</label>
+              {c.ticket?.salesApproval ? (
+                <Link className="secondary" href={c.link + "?back=" + encodeURIComponent(back)}>Review for approval</Link>
+              ) : <button
                 className="secondary"
                 disabled={!!desk.error}
                 onClick={() => {
@@ -753,7 +847,7 @@ function Overview({ cases, now }: { cases: Case[]; now: number }) {
                 }}
               >
                 {assignmentLabel(c.owner, !!c.chat)}
-              </button>
+              </button>}
             </div>
           </div>
         ))}

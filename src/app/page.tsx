@@ -1,4 +1,5 @@
 "use client";
+import { DatePicker } from "@/components/ui/DatePicker";
 
 import Link from "next/link";
 import { useTickets } from "@/lib/ticketsStore";
@@ -10,9 +11,6 @@ import {
 
 } from "@/lib/workspace";
 import { useDesk } from "@/lib/deskClient";
-import {
-  type DashboardTicket,
-} from "@/lib/dashboardDemo";
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import {
@@ -22,7 +20,7 @@ import {
   animateStagger,
   prefersReducedMotion,
 } from "@/lib/motion";
-import { Ticket, Clock, MessageSquare } from "lucide-react";
+import { Ticket, Clock, MessageSquare, Info } from "lucide-react";
 import { Select } from "@/components/ui/Select";
 import { SupportAdmin } from "@/components/admin/SupportAdmin";
 import { AppShell } from "@/components/layout/AppShell";
@@ -160,31 +158,27 @@ function ExecutiveDashboard() {
     clock = useClock();
   const sample = desk.version === -1;
   const [mine, setMine] = useState(false);
-  const actor = desk.agent || "Demo agent";
-  const now = allTickets.reduce(
-        (at, t) => Math.max(at, t.opened || 0, t.updated || 0, t.closedAt || 0),
-        clock,
-      );
-  const sourceTickets: DashboardTicket[] = allTickets.map((t) => ({
-        ...t,
-        opened: opened(t),
-        deadline: due(t),
-      }));
+  const actor = sample ? "Demo agent" : desk.agent || "Demo agent";
+  const now = allTickets.reduce((latest, t) => Math.max(latest, t.updated || 0, t.closedAt || 0), clock);
+  const sourceTickets = allTickets.map(t => ({
+    ...t,
+    opened: opened(t),
+    deadline: due(t),
+  }));
   const tickets = mine
     ? sourceTickets.filter((t) => t.owner === actor)
     : sourceTickets;
   const chats = desk.chats.filter((c) => !mine || c.owner === actor);
-  const openAt = (t: DashboardTicket, d: number) =>
+  const openAt = (t: (typeof tickets)[number], d: number) =>
     t.opened <= d &&
     (t.closures ?? (t.closedAt ? [t.closedAt] : [])).filter((at) => at <= d)
       .length <= (t.reopens || []).filter((at) => at <= d).length;
   const [heatIndex, focusCell] = useState(0);
   const live = tickets.filter((t) => t.stage !== "closed");
   const closed = tickets.flatMap(closureEvents).filter((x) => !x.rejected);
-  const sampleClosures = closed;
   const avg =
-    sampleClosures.reduce((n, t) => n + t.hours, 0) /
-    (sampleClosures.length || 1);
+    closed.reduce((n, t) => n + t.hours, 0) /
+    (closed.length || 1);
   const day = 86400000;
   const days = Array.from({ length: 7 }, (_, i) => now - (6 - i) * day);
   const resolutionDays = days;
@@ -192,21 +186,17 @@ function ExecutiveDashboard() {
     at === now ? live : tickets.filter((t) => openAt(t, at)),
   );
   const pending = chats.filter(waiting);
-  const waitingBars = days.map(
-        (at) =>
-          chats.filter(
-            (c) =>
-              c.opened <= at &&
-              (!c.closed || c.closed > at) &&
-              waiting({
-                ...c,
-                messages: c.messages.filter((m) => (m.at ?? c.opened) <= at),
-              }),
-          ).length,
-      );
+  const waitingBars = days.map(at => at === now ? pending.length : chats.filter(c =>
+    c.opened <= at && (!c.closed || c.closed > at) &&
+    waiting({
+      ...c,
+      closed: undefined,
+      messages: c.messages.filter(m => (m.at ?? c.opened) <= at),
+    })
+  ).length);
   const waitingCount = pending.length;
-  const waitingUnassigned = pending.filter((c) => !c.owner).length;
-  const sampleNote = sample ? "Based on this preview queue." : undefined;
+  const waitingUnassigned = pending.filter(c => !c.owner).length;
+  const sampleNote = sample ? "Based on the tickets in this sample workspace." : undefined;
   const KPIS = [
     {
       label: "Open Tickets",
@@ -215,12 +205,7 @@ function ExecutiveDashboard() {
       note: sampleNote,
       icon: Ticket,
       value: live.length,
-      href:
-        live.length
-          ? mine
-            ? "/tickets?owner=" + encodeURIComponent(actor)
-            : "/tickets"
-          : undefined,
+      href: "/tickets?view=Open" + (mine ? "&owner=" + encodeURIComponent(actor) : ""),
       trend: live.filter((t) => t.deadline < now).length + " overdue",
       caption: "Open",
       unit: " open",
@@ -233,15 +218,17 @@ function ExecutiveDashboard() {
       scopeLabel: "",
       note: sampleNote,
       icon: Clock,
-      value: sampleClosures.length ? durationLabel(avg) : "—",
-      href: closed.length ? "/reports?events=resolved"+(mine?"&owner="+encodeURIComponent(actor):"") : undefined,
-      trend: sampleClosures.length.toLocaleString("en-IN") + " solved",
+      value: closed.length ? durationLabel(avg) : "—",
+      href: closed.length
+        ? "/tickets?view=Closed" + (mine ? "&owner=" + encodeURIComponent(actor) : "")
+        : undefined,
+      trend: closed.length.toLocaleString("en-IN") + " solved",
       caption: "Mean hours",
       unit: " h",
       decimals: 1,
       barDays: resolutionDays,
       bars: resolutionDays.map((end) => {
-        const events = sampleClosures.filter(
+        const events = closed.filter(
           (x) => x.at <= end && x.at > end - day,
         );
         return events.length
@@ -532,8 +519,43 @@ function ExecutiveDashboard() {
     <AppShell>
       <TopBar />
       <div className="dashboard-content" ref={rootRef} data-gsap-root="">
-        <div className="row between mb-5"><div><h1 className="text-xl font-semibold">Support overview</h1><small>{sample ? "Sample queue" : "Shared workspace"} · Current ownership</small></div>
-        <div className="row">{["All cases","My workload"].map((label,i)=><button key={label} aria-pressed={mine===!!i} className={mine===!!i?"primary":"secondary"} onClick={()=>setMine(!!i)}>{label}</button>)}</div></div>
+        <div className="exec-hero">
+          <div>
+            <h1>Support overview</h1>
+            <span className="exec-hero-meta">
+              <i className="exec-hero-dot" aria-hidden="true" />
+              {desk.error
+                ? "Connection interrupted · Showing last known cases"
+                : sample
+                  ? "Sample workspace · Changes stay in this browser"
+                  : "Shared workspace · Updates every 5 seconds"}
+            </span>
+          </div>
+          <div className="row">
+            {live.filter((t) => t.salesApproval && !t.salesApproval.approvedAt).length > 0 && (
+              <Link className="tag warn" href="/tickets?view=Ticket%20Approvals">
+                {live.filter((t) => t.salesApproval && !t.salesApproval.approvedAt).length} awaiting approval
+              </Link>
+            )}
+            {live.filter((t) => !!t.salesReturn).length > 0 && (
+              <Link className="tag urgent" href="/tickets?view=Open">
+                {live.filter((t) => !!t.salesReturn).length} returned for corrections
+              </Link>
+            )}
+            <div className="exec-segment" role="group" aria-label="Workload view">
+              {["All cases", "My workload"].map((label, i) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={mine === !!i}
+                  onClick={() => setMine(!!i)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
         <section
           className="dashboard-kpis"
           aria-label="Key performance indicators"
@@ -580,7 +602,7 @@ function ExecutiveDashboard() {
                             ? kpi.value
                             : undefined}
                         data-kpi-minutes={
-                          i === 1 && sampleClosures.length
+                          i === 1 && closed.length
                             ? Math.round(avg * 60)
                             : undefined
                         }
@@ -653,13 +675,54 @@ function ExecutiveDashboard() {
           })}
         </section>
 
-        <p className="mt-4 text-xs text-slate-600">
-          Cards show the current queue and all-time resolution average. Bars cover the last seven days.
-        </p>
-        <div className="row between mt-4 text-sm text-slate-600">
-          <span aria-live="polite">
-            Chart period             · {windowRange.label} IST · {windowRange.grouping}
-          </span>
+        <section
+          className="exec-perf-strip row between mt-4 rounded-2xl border border-[#e4ecf4] bg-white px-5 py-3 text-xs text-[#455f76]"
+          aria-label="Performance snapshot"
+        >
+          <strong className="text-[13px] font-semibold text-[#0f2a3f]">
+            {mine ? "My performance" : "Performance snapshot"}
+          </strong>
+          <div className="row gap-4 tabular-nums">
+            <Link
+              className="text-link"
+              href={"/conversations" + (mine ? "?owner=" + encodeURIComponent(actor) : "")}
+            >
+              First replies{" "}
+              <strong>
+                {desk.chats.filter((c) => !mine ? !!c.respondedBy : c.respondedBy === actor).length}
+              </strong>
+            </Link>
+            <Link
+              className="text-link"
+              href={"/tickets?view=Closed" + (mine ? "&owner=" + encodeURIComponent(actor) : "")}
+            >
+              Closed{" "}
+              <strong>{tickets.filter((t) => t.stage === "closed").length}</strong>
+            </Link>
+            <Link
+              className={live.some((t) => t.deadline < now) ? "font-semibold text-[#b42318]" : "text-link"}
+              href={"/tickets?view=Overdue" + (mine ? "&owner=" + encodeURIComponent(actor) : "")}
+            >
+              Overdue{" "}
+              <strong>{live.filter((t) => t.deadline < now).length}</strong>
+            </Link>
+          </div>
+        </section>
+
+        <div className="exec-filter-bar">
+          <div className="exec-filter-note">
+            <div className="row">
+              <strong>Support analytics</strong>
+              <button type="button" className="analytics-help" aria-label="How the date range works"
+                aria-describedby="analytics-period-help" popoverTarget="analytics-period-help">
+                <Info size={16} />
+              </button>
+              <div id="analytics-period-help" popover="auto">
+                The date range applies to the charts below. Open tickets and chats needing reply show the current queue.
+                Average resolution time covers all time. The small charts above cover the last seven days.
+              </div>
+            </div>
+          </div>
           <div className="row">
             {period === "Custom range" && !editing && (
               <button
@@ -673,7 +736,7 @@ function ExecutiveDashboard() {
               pill
               ariaLabel="Chart date range"
               className="min-w-[168px]"
-              triggerClassName="bg-white border-[#cfdeeb] hover:border-[#8bbde3]"
+              triggerClassName="bg-white border-[#d4e1ed] hover:border-[#6fb1e0] shadow-[0_1px_2px_rgba(15,42,63,0.04)]"
               value={editing ? "Custom range" : period}
               options={[...periods]}
               onChange={(value) => {
@@ -693,33 +756,10 @@ function ExecutiveDashboard() {
               selectPeriod("Custom range", editing);
             }}
           >
-            <label>
-              From
-              <input
-                type="date"
-                className="control"
-                required
-                name="from"
-                max={windowRange.today}
-                value={editing.from}
-                onChange={(e) =>
-                  setEditing({ ...editing, from: e.target.value })
-                }
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="date"
-                className="control"
-                required
-                name="to"
-                min={editing.from}
-                max={windowRange.today}
-                value={editing.to}
-                onChange={(e) => setEditing({ ...editing, to: e.target.value })}
-              />
-            </label>
+            <DatePicker label="From" required max={editing.to || windowRange.today} value={editing.from}
+              onChange={from => setEditing({ ...editing, from })} />
+            <DatePicker label="To" required min={editing.from} max={windowRange.today} value={editing.to}
+              onChange={to => setEditing({ ...editing, to })} />
             <button
               type="button"
               className="secondary"
@@ -779,16 +819,16 @@ function ExecutiveDashboard() {
                   >
                     <defs>
                       <linearGradient id="activity-blue">
-                        <stop stopColor="#c8e8f1" />
-                        <stop offset=".25" stopColor="#2389ce" />
-                        <stop offset=".8" stopColor="#2389ce" />
-                        <stop offset="1" stopColor="#c8e8f1" />
+                        <stop stopColor="#6fb1e0" />
+                        <stop offset=".25" stopColor="#2780c4" />
+                        <stop offset=".8" stopColor="#1e6ba8" />
+                        <stop offset="1" stopColor="#6fb1e0" />
                       </linearGradient>
                       <linearGradient id="activity-dark">
-                        <stop stopColor="#ddd" />
-                        <stop offset=".2" stopColor="#565c5d" />
-                        <stop offset=".8" stopColor="#3c4647" />
-                        <stop offset="1" stopColor="#eee" />
+                        <stop stopColor="#cbd5e1" />
+                        <stop offset=".2" stopColor="#526b81" />
+                        <stop offset=".8" stopColor="#0f2a3f" />
+                        <stop offset="1" stopColor="#cbd5e1" />
                       </linearGradient>
                       <linearGradient
                         id="activity-fill"
@@ -797,11 +837,11 @@ function ExecutiveDashboard() {
                         x2="0"
                         y2="1"
                       >
-                        <stop stopColor="#b9e5ee" stopOpacity=".3" />
+                        <stop stopColor="#2780c4" stopOpacity=".22" />
                         <stop
                           offset="1"
-                          stopColor="#b9e5ee"
-                          stopOpacity=".12"
+                          stopColor="#eaf3fb"
+                          stopOpacity=".02"
                         />
                       </linearGradient>
                       <filter
@@ -950,7 +990,7 @@ function ExecutiveDashboard() {
                 {distribution.map((channel) => (
                   <li key={channel.name}>
                     <i style={{ background: channel.color }} />
-                    {mine || !channel.count ? (
+                    {!channel.count ? (
                       <span>
                         {channel.name} · {channel.count}
                       </span>
@@ -962,7 +1002,8 @@ function ExecutiveDashboard() {
                           "&from=" +
                           start +
                           "&to=" +
-                          (until - 1)
+                          (until - 1) +
+                          (mine ? "&owner=" + encodeURIComponent(actor) : "")
                         }
                       >
                         {channel.name} · {channel.count} ↗
@@ -1201,17 +1242,9 @@ function ExecutiveDashboard() {
                 <>
                   {range} · {DAYS[dayIndex]} at {HOURS[hourIndex]} IST ·{" "}
                   {HEATMAP[dayIndex][hourIndex]} opened
-                  {slots[heatSelection].map((id) =>
-                    (
-                      <Link
-                        className="text-link ml-2"
-                        key={id}
-                        href={"/tickets/" + id}
-                      >
-                        {id}
-                      </Link>
-                    ),
-                  )}
+                  {slots[heatSelection].map(id => (
+                    <Link className="text-link ml-2" key={id} href={"/tickets/" + id}>{id}</Link>
+                  ))}
                 </>
               )}
             </div>

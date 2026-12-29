@@ -1,13 +1,13 @@
 "use client";
+import { displayOwner, supportAdmin } from "@/lib/desk";
 import { previewAgent } from "@/lib/previewChat";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { accounts, areas } from "@/lib/accounts";
+import { accounts } from "@/lib/accounts";
 import { confirmAction } from "@/components/ui/ConfirmDialog";
 import { act, useDesk } from "@/lib/deskClient";
 import {
-  supportAdmin,
   type Chat,
   errorMessage,
   previewMessage,
@@ -16,19 +16,39 @@ import {
   waitingSince,
   stateOf,
   referenceText,
-  teams,
 } from "@/lib/desk";
 import { topics, topicKeys } from "@/lib/supportTopics";
-import { stamp, useClock, useRecord } from "@/lib/workspace";
+import { due, priority, stamp, useClock, useRecord } from "@/lib/workspace";
 import { TopBar } from "@/components/layout/TopBar";
 import { AppShell } from "@/components/layout/AppShell";
 import { Thread } from "@/components/tickets/Thread";
 
+import { Modal } from "@/components/ui/Modal";
 import { AccountHistory } from "@/components/tickets/AccountHistory";
-import { AccountContext } from "@/components/tickets/AccountContext";
 import { Reopen } from "@/components/tickets/Reopen";
 import { AssignCase, assignmentLabel } from "@/components/admin/AssignCase";
 import { RaiseTicket } from "@/components/tickets/RaiseTicket";
+const priorities = ["High", "Medium", "Low"] as const;
+const queues = [
+  "Open", "Needs reply", "My chats", "Unassigned", "Awaiting customer", "Closed", "All",
+] as const;
+
+function inboxQueue(value: string | null, hasChat: boolean) {
+  // Keep bookmarked queues and report links usable after consolidation.
+  switch (value) {
+    case "Mine": return "My chats";
+    case "Waiting": return "Needs reply";
+    case "Active":
+    case "Ticket raised": return "Open";
+    case "Resolved":
+    case "Resolved in chat":
+    case "Closed · rejected": return "Closed";
+    case "Converted":
+    case "Unshared": return "All";
+    default: return queues.find((q) => q === value) ?? (hasChat ? "All" : "Open");
+  }
+}
+
 function stateTagClass(label: string) {
   if (label === "Resolved") return "tag ok";
   if (label === "Closed · rejected") return "tag urgent";
@@ -42,7 +62,9 @@ export default function Conversations() {
     router = useRouter(),
     now = useClock();
   const id = params.get("id"),
-    filter = params.get("queue") || (id ? "All" : "Open"),
+    level = priorities.find((item) => item === params.get("priority")) ?? "",
+    requested = params.get("queue"),
+    filter = inboxQueue(requested, !!id),
     account = params.get("account"),
     area = params.get("area"),
     ref = params.get("ref");
@@ -62,9 +84,18 @@ export default function Conversations() {
     router.replace(url({ [k]: v, id: "" }), { scroll: false });
   }
   const ticket = (c: Chat) => d.tickets.find((t) => t.chatId === c.id);
+  function inboxPriority(c: Chat) {
+    const t = ticket(c);
+    if (t && (priority(t) === "Urgent" || (!c.closed && due(t) < now))) return "High";
+    if (stateOf(c, t) === "Awaiting customer") return "Low";
+    return "Medium";
+  }
+  const report = requested === "Resolved in chat" || requested === "Converted" || requested === "Unshared"
+    ? requested : null;
   const list = d.chats
     .filter(
       (c) =>
+        (!level || inboxPriority(c) === level) &&
         (!params.get("from") || c.opened >= Number(params.get("from"))) &&
         (!params.get("to") || c.opened <= Number(params.get("to"))) &&
         (!params.get("owner") ||
@@ -85,18 +116,16 @@ export default function Conversations() {
           .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase()) &&
+        (report !== "Resolved in chat" || !ticket(c)) &&
+        (report !== "Converted" || !!ticket(c)) &&
+        (report !== "Unshared" || (!!ticket(c) && !ticket(c)?.sharedAt)) &&
         (filter === "All" ||
-          (filter === "Resolved in chat" && !!c.closed && !ticket(c)) ||
-          (filter === "Converted" && !!ticket(c)) ||
-          (filter === "Unshared" && ticket(c) && !ticket(c)?.sharedAt) ||
+          (filter === "Closed" && !!c.closed) ||
           (filter === "Open" && !c.closed) ||
           (filter === "Needs reply" && waiting(c)) ||
-          (filter === "Mine" &&
-            c.owner === (d.agent || previewAgent) &&
-            !c.closed) ||
+          (filter === "My chats" && !c.closed && c.owner === (d.agent || previewAgent)) ||
           (filter === "Unassigned" && !c.owner && !c.closed) ||
-          (filter === "Ticket raised" && !c.closed && !!ticket(c)) ||
-          filter === stateOf(c, ticket(c))),
+          (filter === "Awaiting customer" && stateOf(c, ticket(c)) === filter)),
     )
     .sort((a, b) =>
       order === "Latest activity"
@@ -115,12 +144,9 @@ export default function Conversations() {
               Sample workspace · Replies and tickets stay in this tab. No
               customer messages are sent.
             </small>
-            <Link href="/admin" className="text-link">
-              Set up live support →
-            </Link>
           </div>
         )}
-        <div className="chat-layout">
+        <div className="chat-layout executive-inbox">
           <aside
             aria-label="Inbox"
             className={"panel stack inbox " + (c ? "max-md:hidden" : "")}
@@ -142,7 +168,7 @@ export default function Conversations() {
             )}
             {(params.get("owner") || params.get("from")) && (
               <small>
-                {params.get("owner") || "All owners"} ·{" "}
+                {params.get("owner") ? displayOwner(params.get("owner")!) : "All owners"} ·{" "}
                 {params.get("from") && stamp(Number(params.get("from")))} –{" "}
                 {params.get("to") && stamp(Number(params.get("to")))}
               </small>
@@ -163,16 +189,30 @@ export default function Conversations() {
               }}
             />
             <select
+              aria-label="Conversation priority"
+              className="control"
+              value={level}
+              onChange={(e) => change("priority", e.target.value)}
+            >
+              <option value="">All priorities</option>
+              {priorities.map((item) => (
+                <option key={item} value={item}>{item} priority</option>
+              ))}
+            </select>
+            {report && (
+              <small>
+                {report} · <button className="text-link" onClick={() => change("queue", filter)}>Clear</button>
+              </small>
+            )}
+            <details open={filter !== "Open" || !!area || order!=="Longest waiting"}><summary className="text-link cursor-pointer">More filters</summary><div className="stack mt-2">
+            <select
               aria-label="Queue"
               className="control"
               value={filter}
               onChange={(e) => change("queue", e.target.value)}
             >
-              {["Open","Needs reply","Mine","Unassigned","All"].map(x=><option key={x}>{x}</option>)}
-              <optgroup label="Conversation status">{["Waiting","Active","Awaiting customer","Resolved","Closed · rejected","Resolved in chat"].map(x=><option key={x}>{x}</option>)}</optgroup>
-              <optgroup label="Ticket follow-up">{["Ticket raised","Converted","Unshared"].map(x=><option key={x}>{x}</option>)}</optgroup>
+              {queues.map((queue) => <option key={queue}>{queue}</option>)}
             </select>
-            <details open={!!area || order!=="Longest waiting"}><summary className="text-link cursor-pointer">More filters</summary><div className="stack mt-2">
             <select
               aria-label="Filter support area"
               className="control"
@@ -203,13 +243,14 @@ export default function Conversations() {
             )}
             {list.map((x) => {
               const m = x.messages.at(-1)!,
-                t = ticket(x);
+                t = ticket(x),
+                priorityLabel = inboxPriority(x);
               return (
                 <Link
                   key={x.id}
                   href={url({
                     id: x.id,
-                    queue: filter,
+                    queue: report ?? filter,
                   })}
                   scroll={false}
 
@@ -227,17 +268,20 @@ export default function Conversations() {
                   </small>
                   <span className="line-clamp-2">{previewMessage(m)}</span>
                   <span className="flex flex-wrap items-center gap-1.5">
+                    <span className={"tag tag-compact" + (priorityLabel === "High" ? " urgent" : "")}>
+                      {priorityLabel} priority
+                    </span>
                     <span className={stateTagClass(stateOf(x, t)) + " tag-compact"}>
-                      {stateOf(x, t)}
+                      {x.closed && !t ? "Resolved in chat" : stateOf(x, t)}
                     </span>
                     {waiting(x) && (
                       <span className="tag warn tag-compact">
                         Needs reply{m.at ? " · " + age(now - waitingSince(x)) : ""}
                       </span>
                     )}
+                    {t && <span className="tag tag-compact">{t.id}</span>}
                     <small>
-                      {x.owner || "Unassigned"} · {topics[x.topic].label}
-                      {t?.id ? " · " + t.id : ""}
+                      {displayOwner(x.owner)} · {topics[x.topic].label}
                     </small>
                   </span>
                 </Link>
@@ -247,14 +291,13 @@ export default function Conversations() {
           {c ? (
             <Conversation
               outside={!list.includes(c)}
-              next={list[0] && url({ id: list[0].id, queue: filter })}
+              next={list[0] && url({ id: list[0].id, queue: report ?? filter })}
               key={c.id}
               c={c}
-              back={url({ id: "",inbox:"1",queue:filter })}
-              refId={ref || ""}
+              back={url({ id: "",inbox:"1",queue:report ?? filter })}
             />
           ) : (
-            <div className="panel stack md:col-span-2">
+            <div className="panel stack md:col-end-[-1] md:col-start-2">
               <h2>
                 {id && d.version
                   ? "Conversation unavailable"
@@ -281,13 +324,11 @@ function Conversation({
   next,
   c,
   back,
-  refId,
 }: {
   outside: boolean;
   next?: string;
   c: Chat;
   back: string;
-  refId: string;
 }) {
   const d = useDesk(),
     now = useClock(),
@@ -310,15 +351,12 @@ function Conversation({
   const admin =
     process.env.NEXT_PUBLIC_GLC_ADMIN === "1" && (d.lead || d.version === -1);
   const [modal, open] = useState(false),
-    [tools, expand] = useState(false),
     [error, fail] = useState(""),
     [busy, set] = useState(false),
     [outcome, edit] = useState(""),
     [resolve, show] = useState(""),
     [again, resend] = useState(false),
     [copied, copy] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const toolsPanel = useRef<HTMLElement>(null);
   const moreMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function dismiss(e: Event) {
@@ -337,40 +375,7 @@ function Conversation({
       document.removeEventListener("keydown", dismiss);
     };
   }, []);
-  useEffect(() => {
-    if (!tools) return;
-    const trigger = opener.current;
-    const panel = toolsPanel.current!;
-    const desktop = matchMedia("(min-width: 1200px)");
-    const close = () => expand(false);
-    panel.querySelector("button")?.focus();
-    desktop.addEventListener("change", close);
-    function keyboard(e: KeyboardEvent) {
-      if (e.key === "Escape") close();
-      if (e.key !== "Tab") return;
-      const items = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          "a[href],button,input,select,textarea,summary,[tabindex]",
-        ),
-      ).filter(
-        (el) =>
-          el.tabIndex >= 0 &&
-          !el.matches(":disabled") &&
-          el.getClientRects().length,
-      );
-      if (document.activeElement === (e.shiftKey ? items[0] : items.at(-1))) {
-        e.preventDefault();
-        (e.shiftKey ? items.at(-1) : items[0])?.focus();
-      }
-    }
-    panel.addEventListener("keydown", keyboard);
-    return () => {
-      panel.removeEventListener("keydown", keyboard);
-      desktop.removeEventListener("change", close);
-      trigger?.focus({ preventScroll: true });
-    };
-  }, [tools]);
-  const agent = c.sample && d.version === -1 ? previewAgent : d.agent;
+  const agent = c.sample && d.version === -1 ? (admin ? supportAdmin : previewAgent) : d.agent;
   async function run(action: string, fields: object = {}) {
     if (busy) return false;
     if (
@@ -378,9 +383,9 @@ function Conversation({
       c.owner &&
       c.owner !== agent &&
       !(await confirmAction(
-        c.owner +
+        displayOwner(c.owner) +
           " owns this conversation. Send as " +
-          agent +
+          displayOwner(agent) +
           " and keep the current assignment?",
         "Send on assigned chat",
         "Send anyway",
@@ -405,9 +410,11 @@ function Conversation({
   const expired = !!t && (!t.followUp || t.followUp <= now);
   const active = !!agent && !c.closed;
   const canAccept = !admin && active && !c.owner;
+  const canAssign = admin && active && !t?.salesApproval;
+  const canTakeOver = admin && active && !t?.salesApproval && !!c.owner && c.owner !== agent;
   const hasMoreActions =
     canAccept ||
-    (active && !!c.owner && c.owner !== agent) ||
+    canTakeOver ||
     (!!c.closed && (!!c.sample || !!d.agent));
   return (
     <>
@@ -422,20 +429,11 @@ function Conversation({
           <AccountHistory account={a} current={c} />
           <small role="status">
             {c.owner
-              ? (admin ? "Assigned to " : "Handler · ") + c.owner
+              ? (admin ? "Assigned to " : "Handler · ") + displayOwner(c.owner)
               : admin
                 ? "Unassigned"
                 : "Claim now or reply directly"}
           </small>
-          <button
-            className="text-link case-tools-toggle"
-            ref={opener}
-            aria-expanded={tools}
-            aria-controls="case-tools"
-            onClick={() => expand(!tools)}
-          >
-            {tools ? "Chat" : "Case tools"}
-          </button>
         </div>
         <div className="row between">
           <div className="row">
@@ -449,14 +447,44 @@ function Conversation({
             </small>
           </div>
           <div className="row">
-            {active && !t && (
-              <button
-                className="primary"
-                disabled={!c.firstReply || busy}
-                onClick={() => open(true)}
-              >
-                Raise ticket
-              </button>
+            {admin ? (
+              canAssign && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !!d.error}
+                  onClick={() => setAssigning(assignment)}
+                >
+                  {assignmentLabel(c.owner, true)}
+                </button>
+              )
+            ) : (
+              active && !t && (
+                <>
+                  <button
+                    className="primary"
+                    disabled={!c.firstReply || busy}
+                    onClick={() => {
+                      fail("");
+                      show(c.messages.at(-1)!.id);
+                    }}
+                  >
+                    Resolve in chat
+                  </button>
+                  <button
+                    className="secondary"
+                    disabled={!c.firstReply || busy}
+                    onClick={() => open(true)}
+                  >
+                    Raise ticket
+                  </button>
+                </>
+              )
+            )}
+            {t && (
+              <Link className="text-link" href={"/tickets/" + t.id}>
+                Review ticket {t.id} →
+              </Link>
             )}
             {hasMoreActions && (
               <details className="relative" ref={moreMenu}>
@@ -475,14 +503,14 @@ function Conversation({
                       Accept chat
                     </button>
                   )}
-                  {active && c.owner && c.owner !== agent && (
+                  {canTakeOver && (
                     <button
                       className="secondary w-full"
                       onClick={async () => {
                         if (moreMenu.current) moreMenu.current.open = false;
                         if (
                           await confirmAction(
-                            "Take over this conversation from " + c.owner + "?",
+                            "Take over this conversation from " + displayOwner(c.owner) + "?",
                             "Take over chat",
                             "Take over",
                           )
@@ -518,7 +546,7 @@ function Conversation({
             <summary>Previous outcomes ({c.history.length})</summary>
             {c.history.map((h) => (
               <p key={h.closed}>
-                {stamp(h.closed)} · {h.agent} · {h.outcome} ·{" "}
+                {stamp(h.closed)} · {displayOwner(h.agent)} · {h.outcome} ·{" "}
                 {h.rating ? h.rating + "/5" : "Unrated"}
               </p>
             ))}
@@ -649,12 +677,12 @@ function Conversation({
           </details>
         )}
         {error && <p role="alert">{error}</p>}
-        {active && !c.firstReply && (
+        {active && !admin && !c.firstReply && (
           <small>
-            Reply first. If the issue needs more time, raise a ticket.
+            Send a reply first to resolve this chat or raise a ticket.
           </small>
         )}
-        <div className={"thread-desktop-only" + (tools ? " is-hidden" : "")}>
+        <div className="thread-desktop-only">
           <Thread
             chatId={c.id}
             topic={c.topic}
@@ -675,169 +703,55 @@ function Conversation({
           />
         </div>
       </section>
-      <aside
-        id="case-tools"
-        aria-label="Case tools"
-        ref={toolsPanel}
-        role={tools ? "dialog" : undefined}
-        aria-modal={tools || undefined}
-        className={"panel stack case-tools " + (tools ? "expanded" : "")}
-      >
-        <div className="row between">
-          <h2>Case tools</h2>
-          <button
-            className="text-link case-tools-toggle"
-            onClick={() => expand(false)}
-          >
-            Back to chat
-          </button>
-        </div>
-        {c.transfers?.at(-1)?.reason && <div className="detail"><strong>Transfer summary</strong>{c.transfers.at(-1)?.reason}</div>}
-        <label>
-          Support area
-          <select
-            className="control"
-            aria-label="Support area"
-            disabled={!active || !!t}
-            value={c.topic}
-            onChange={(e) => run("topic", { topic: e.target.value })}
-          >
-            {areas(a.role).map((x) => (
-              <option key={x} value={x}>
-                {topics[x].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {admin ? (
-          <div className="stack gap-1.5">
-            <span className="text-[13px] font-medium">Assigned to</span>
-            <div className="row between">
-              <span className="text-sm text-[#455f76]">
-                {c.owner || "Unassigned"}
-              </span>
-              {active && (
-                <button
-                  type="button"
-                  className="secondary btn-compact"
-                  disabled={busy || !!d.error}
-                  onClick={() => setAssigning(assignment)}
-                >
-                  {assignmentLabel(c.owner, true)}
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <label>
-            Assigned to
-            <select
-              className="control"
-              disabled={!active}
-              value={c.owner}
-              onChange={async (e) => {
-                const nextOwner = e.target.value;
-                if (
-                  !c.owner ||
-                  (await confirmAction(
-                    "Transfer from " +
-                      c.owner +
-                      " to " +
-                      (nextOwner || "Unassigned") +
-                      "?",
-                    "Transfer chat",
-                    "Transfer",
-                  ))
-                )
-                  void run("assign", { owner: nextOwner });
-              }}
-            >
-              <option value="">Unassigned</option>
-              {c.owner === supportAdmin && <option disabled>{supportAdmin}</option>}
-              {[...d.agents, ...teams].filter(x=>x!==supportAdmin).map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {active && !t && (
-          <form
-            className="stack"
-            key={c.topic+":"+c.reference}
-            onSubmit={(e) => {
-              e.preventDefault();
-              run("attach", {
-                reference: new FormData(e.currentTarget).get("reference"),
-              });
-            }}
-          >
+      {active && !t && resolve && (
+        <Modal
+          open
+          title="Resolve in chat"
+          maxWidthClass="max-w-[480px]"
+          onClose={() => !busy && show("")}
+        >
+          <div className="stack p-5">
+            <h2>Resolve in chat</h2>
             <label>
-              {topics[c.topic].reference}
-              <input
+              Resolution for {a.name}
+              <textarea
                 className="control"
-                name="reference"
-                defaultValue={c.reference || refId}
+                rows={4}
+                maxLength={4000}
+                value={outcome}
+                onChange={(e) => edit(e.target.value)}
+                placeholder="Explain how the issue was resolved…"
               />
             </label>
-            <button className="secondary">Link evidence</button>
-            {c.reference && <small>Linked · {c.reference}</small>}
-          </form>
-        )}
-        {active && !t && (
-          <>
-            <button
-              className="secondary"
-              disabled={!c.firstReply}
-              onClick={() => show(resolve ? "" : c.messages.at(-1)!.id)}
-            >
-              Resolve in chat
-            </button>
-            {resolve && resolve !== c.messages.at(-1)?.id && (
-              <button
-                className="text-link"
-                onClick={() => show(c.messages.at(-1)!.id)}
-              >
-                New message · I reviewed the latest reply
+            <small>
+              {c.sample
+                ? "This will post the resolution and close the sample chat."
+                : "This will send your resolution to the customer and close the chat."}
+            </small>
+            {resolve !== c.messages.at(-1)?.id && (
+              <p role="alert">A new message arrived. Return to the chat to review it before resolving.</p>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <div className="row between">
+              <button className="secondary" disabled={busy} onClick={() => show("")}>
+                Cancel
               </button>
-            )}
-            {resolve && (
-              <>
-                <label>
-                  Resolution for customer
-                  <textarea
-                    className="control"
-                    maxLength={4000}
-                    value={outcome}
-                    onChange={(e) => edit(e.target.value)}
-                  />
-                </label>
-                <button
-                  className="primary"
-                  disabled={
-                    resolve !== c.messages.at(-1)?.id || !outcome.trim() || busy
+              <button
+                className="primary"
+                disabled={resolve !== c.messages.at(-1)?.id || !outcome.trim() || busy}
+                onClick={async () => {
+                  if (await run("resolve", { text: outcome.trim(), latest: resolve })) {
+                    show("");
+                    edit("");
                   }
-                  onClick={async () => {
-                    if (
-                      await run("resolve", { text: outcome, latest: resolve })
-                    )
-                      expand(false);
-                  }}
-                >
-                  Send and resolve
-                </button>
-              </>
-            )}
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {t && (
-          <Link href={"/tickets/" + t.id} className="text-link">
-            Review ticket {t.followUp && " · update by " + stamp(t.followUp)} →
-          </Link>
-        )}
-        <AccountContext id={c.account} topic={c.topic} caseId={c.id} chat />
-
-      </aside>
+                }}
+              >
+                {busy ? "Sending…" : "Send and resolve"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {assigning && (
         <AssignCase
           item={assigning}

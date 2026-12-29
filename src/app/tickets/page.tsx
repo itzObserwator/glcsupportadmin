@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner, salesPending } from "@/lib/desk";
 import { age as elapsed } from "@/lib/desk";
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -30,10 +31,11 @@ const filterGroups = [
     label: "Customer actions",
     views: ["Needs reply", "Follow-up due", "Unshared references"],
   },
-  { label: "Admin review", views: ["Approvals", "Handoffs"] },
+  { label: "Admin review", views: ["Ticket Approvals", "Category Corrections", "Handoffs"] },
 ];
 const actionViews = filterGroups.flatMap((group) => group.views);
 function actionView(value: string | null) {
+  if (value === "Approvals") return "Ticket Approvals";
   if (value === "Breached") return "Overdue";
   if (value === "Unshared") return "Unshared references";
   return value && (actionViews.includes(value) || value === "SLA Risk")
@@ -50,7 +52,9 @@ export default function Tickets() {
     [level, rate] = useState(params.get("level") || "All priorities"),
     [order, sort] = useState(params.get("order") || "Nearest deadline");
   const router = useRouter();
-  const requested = params.get("view") || "Open";
+  const admin = process.env.NEXT_PUBLIC_GLC_ADMIN === "1";
+  const approvals = admin && ["approvals", "sales"].includes(params.get("queue") || "");
+  const requested = approvals ? "Open" : params.get("view") || "Open";
   const tab = tabs.includes(requested) ? requested : "Open";
   const focus =
     tab === "Closed"
@@ -59,7 +63,7 @@ export default function Tickets() {
   const now = useClock();
   const tickets = useTickets();
   const [more, toggle] = useState(false);
-  const filterKey = [tab, focus, search, area, owner, level, order].join("|");
+  const filterKey = [approvals, tab, focus, search, area, owner, level, order].join("|");
   const [limitState, setLimitState] = useState({ key: filterKey, count: 25 });
   const limit = limitState.key === filterKey ? limitState.count : 25;
   const showMore = () =>
@@ -78,10 +82,11 @@ export default function Tickets() {
     level === "All priorities" ? "" : level,
     ...extra,
   ].filter(Boolean).length;
-  function queue(view: string, anchor = "", action = focus) {
+  function queue(view: string, anchor = "", action = focus, approvalQueue = approvals) {
     const query = new URLSearchParams(params);
     for (const [k, v] of Object.entries({
       view,
+      queue: approvalQueue ? "approvals" : "",
       focus: view === "Closed" ? "" : action,
       q: search,
       area,
@@ -121,6 +126,7 @@ export default function Tickets() {
         </div>
       </AppShell>
     );
+  const pending = tickets.filter(t => t.salesApproval && !t.salesApproval.approvedAt && t.stage !== "closed");
   const base = tickets.filter(
     (t) =>
       (!params.get("tier") || t.tier === params.get("tier")) &&
@@ -137,6 +143,7 @@ export default function Tickets() {
             : t.owner === owner)) &&
       [
         t.creator,
+        t.salesApproval?.by,
         t.chatId,
         t.submitter,
         t.submitterId,
@@ -144,7 +151,7 @@ export default function Tickets() {
         t.issue,
         t.reference,
         t.reason,
-        t.owner,
+        displayOwner(t.owner),
         t.destination,
         topics[ticketTopic(t) || "general"].label,
       ]
@@ -173,7 +180,9 @@ export default function Tickets() {
         return due(t) <= now;
       case "SLA Risk":
         return atRisk(t, now);
-      case "Approvals":
+      case "Ticket Approvals":
+        return !!t.salesApproval && !t.salesApproval.approvedAt;
+      case "Category Corrections":
         return !!t.correction;
       case "Handoffs":
         return !!t.destination && !t.accepted;
@@ -189,9 +198,11 @@ export default function Tickets() {
         return true;
     }
   }
-  const filtered = focus ? base.filter((t) => matches(t, focus)) : base;
+  const scoped = approvals ? base.filter(t => matches(t, "Ticket Approvals")) : base;
+  const filtered = focus ? scoped.filter(t => matches(t, focus)) : scoped;
+  const matchingPending = filtered.filter(t => matches(t, "Ticket Approvals")).length;
   const statusLabel = (v: string) =>
-    (v==="Open"?"All open":v) +
+    (v === "Open" ? "Open" : v === "All" ? "All statuses" : v) +
     " (" +
     (v === "Closed" ? base : filtered).filter((t) => matches(t, v)).length +
     ")";
@@ -210,32 +221,59 @@ export default function Tickets() {
       <TopBar title="Tickets" />
       <div className="workspace">
         <div className="ticket-navigation">
-          <nav className="ticket-tabs row" aria-label="Ticket status">
-            {tabs.map((v) => (
-              <Link
-                href={queue(v)}
-                aria-current={tab === v ? "page" : undefined}
-                key={v}
-                className={tab === v ? "primary" : "secondary"}
+          {approvals || focus === "Ticket Approvals" ? (
+            <h2 className="section-title approval-queue-title">Pending ticket approvals</h2>
+          ) : (
+            <>
+              <nav className="ticket-tabs row" aria-label="Ticket status">
+                <span className="muted">Status</span>
+                {tabs.map((v) => (
+                  <Link
+                    href={queue(v)}
+                    aria-current={tab === v ? "page" : undefined}
+                    key={v}
+                    className={tab === v ? "primary" : "secondary"}
+                  >
+                    {statusLabel(v)}
+                  </Link>
+                ))}
+              </nav>
+              <select
+                className="control ticket-status-select"
+                aria-label="Ticket status"
+                value={tab}
+                onChange={(e) =>
+                  router.push(queue(e.target.value), { scroll: false })
+                }
               >
-                {statusLabel(v)}
+                {tabs.map((v) => (
+                  <option key={v} value={v}>
+                    {statusLabel(v)}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {admin && (
+            <nav className="ticket-queues" aria-label="Ticket queues">
+              <Link
+                href={queue("Open", "", "", false)}
+                aria-current={!approvals ? "page" : undefined}
+                scroll={false}
+              >
+                All Tickets
               </Link>
-            ))}
-          </nav>
-          <select
-            className="control ticket-status-select"
-            aria-label="Ticket status"
-            value={tab}
-            onChange={(e) =>
-              router.push(queue(e.target.value), { scroll: false })
-            }
-          >
-            {tabs.map((v) => (
-              <option key={v} value={v}>
-                {statusLabel(v)}
-              </option>
-            ))}
-          </select>
+              <Link
+                href={queue("Open", "", focus === "Ticket Approvals" ? "" : focus, true)}
+                aria-current={approvals ? "page" : undefined}
+                scroll={false}
+              >
+                Ticket Approvals <span>{matchingPending !== pending.length
+                  ? matchingPending + " of " + pending.length
+                  : pending.length}</span>
+              </Link>
+            </nav>
+          )}
           <button
             className="secondary ticket-filter-toggle"
             aria-expanded={more}
@@ -251,8 +289,8 @@ export default function Tickets() {
           <div className="row between">
             <strong aria-live="polite">
               {desk.agent ? "Shared" : "Sample · local only"} ·{" "}
-              {tab === "Open" ? "All open" : tab}
-              {focus && " · " + focus} ({list.length})
+              {approvals ? "Ticket Approvals" : tab === "All" ? "All statuses" : tab}
+              {focus && " · " + focus} ({list.length}{approvals && " of " + pending.length + " pending"})
             </strong>
             <div className="row">
               <Link className="text-link" href="/conversations">
@@ -266,7 +304,7 @@ export default function Tickets() {
                   assign("All owners");
                   rate("All priorities");
                   sort("Nearest deadline");
-                  router.replace("/tickets", { scroll: false });
+                  router.replace(approvals ? "/tickets?queue=approvals" : "/tickets", { scroll: false });
                 }}
               >
                 Reset
@@ -312,7 +350,7 @@ export default function Tickets() {
                   className="text-link"
                   onClick={() => assign("All owners")}
                 >
-                  Clear {owner} ×
+                  Clear {displayOwner(owner)} ×
                 </button>
               )}
               {level !== "All priorities" && (
@@ -353,11 +391,11 @@ export default function Tickets() {
                 )}
                 {filterGroups.map((group) => (
                   <optgroup key={group.label} label={group.label}>
-                    {group.views.map((view) => (
+                    {group.views.filter(view => !approvals || view !== "Ticket Approvals").map((view) => (
                       <option key={view} value={view}>
                         {view} (
                         {
-                          base.filter(
+                          scoped.filter(
                             (t) =>
                               matches(t, tab === "Closed" ? "Open" : tab) &&
                               matches(t, view),
@@ -398,7 +436,7 @@ export default function Tickets() {
                     ...tickets.map((t) => t.owner).filter(Boolean),
                   ]),
                 ).map((x) => (
-                  <option key={x}>{x}</option>
+                  <option key={x} value={x}>{displayOwner(x)}</option>
                 ))}
               </select>
               <select
@@ -432,7 +470,9 @@ export default function Tickets() {
           </div>
           {!list.length && (
             <p className="py-6 text-center text-sm text-[#5c7488]">
-              No tickets match these filters.
+              {approvals && !pending.length
+                ? "No tickets are awaiting approval."
+                : "No tickets match these filters."}
             </p>
           )}
           {list.length > 0 && (
@@ -457,6 +497,9 @@ export default function Tickets() {
             >
               <div>
                 <strong>{t.id}</strong>
+                {t.salesApproval && !t.salesApproval.approvedAt && (
+                  <small>Submitted by {t.salesApproval.by} · {stamp(t.salesApproval.requestedAt)}</small>
+                )}
                 {focus === "Over 7 days" && (
                   <small>
                     {t.reopens?.length ? "Reopened" : "Open since"}{" "}
@@ -469,13 +512,13 @@ export default function Tickets() {
                   </small>
                 )}
                 {t.submitter}
-                <small>{t.owner || "Unassigned"}</small>
+                <small>{displayOwner(t.owner)}</small>
               </div>
               <div>
                 <strong>{t.issue}</strong>
                 {t.creator && (
                   <small>
-                    Raised by {t.creator}
+                    Raised by {displayOwner(t.creator)}
                     {t.sharedAt && (t.seenAt ? " · Received" : " · Sent")}
                   </small>
                 )}
@@ -496,7 +539,7 @@ export default function Tickets() {
               <div>
                 <div className="ticket-badges">
                   <span className={t.stage === "closed" ? "tag ok" : "tag"}>
-                    {t.status === "In review"
+                    {t.salesApproval && !t.salesApproval.approvedAt ? salesPending : t.status === "In review"
                       ? "In Progress"
                       : t.status === "Awaiting customer" && needsReply(t)
                         ? "Open"
@@ -515,8 +558,8 @@ export default function Tickets() {
                       {needsReply(t) && t.status !== "Needs reply" && (
                         <span className="tag warn">Needs reply</span>
                       )}
-                      {matches(t, "Approvals") && (
-                        <span className="tag warn">Approval required</span>
+                      {matches(t, "Category Corrections") && (
+                        <span className="tag warn">Category correction</span>
                       )}
                       {matches(t, "Handoffs") && (
                         <span className="tag warn">Awaiting acceptance</span>

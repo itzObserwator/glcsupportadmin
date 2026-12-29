@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
 import type { TicketItem } from "./ticketsStore";
 import {
   opened,
@@ -67,7 +68,7 @@ export function report(
   ];
   const key = (t: TicketItem) =>
     group === "Owner"
-      ? t.owner || "Unassigned"
+      ? displayOwner(t.owner)
       : group === "Origin"
         ? t.origin
         : topics[ticketTopic(t) || "general"].label;
@@ -83,7 +84,7 @@ export function report(
   const description = [
     days==="Custom" ? "Custom range" : days + " days",
     area || "All areas",
-    owner || "All owners",
+    owner ? displayOwner(owner) : "All owners",
     origin || "All channels",
   ].join(" · ");
   const data = csv([
@@ -113,12 +114,12 @@ export function report(
     ...list.map((t) => [
       t.id,
       topics[ticketTopic(t) || "general"].label,
-      t.owner || "Unassigned",
+      displayOwner(t.owner),
       t.origin,
       stamp(opened(t)),
       t.status,
       t.outcome || "",
-      t.resolvedBy || "",
+      t.resolvedBy ? displayOwner(t.resolvedBy) : "",
       stamp(due(t)),
       t.closedAt ? stamp(t.closedAt) : "",
       t.closedAt ? hours(t).toFixed(2) : "",

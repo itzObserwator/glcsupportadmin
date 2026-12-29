@@ -1,4 +1,5 @@
 "use client";
+import { displayOwner } from "@/lib/desk";
 import { useState } from "react";
 import Link from "next/link";
 import { useDesk } from "@/lib/deskClient";
@@ -74,7 +75,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
     return [
       c.id,
       topics[c.topic].label,
-      c.owner || "Unassigned",
+      displayOwner(c.owner),
       stamp(c.opened),
       c.firstReply ? stamp(c.firstReply) : "",
       t?.id || "",
@@ -91,12 +92,12 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
         ? ((c.closed - (c.reopened || c.opened)) / 3600000).toFixed(2)
         : "",
       c.rating || "",
-      c.respondedBy || "",
-      c.resolvedBy || "",
+      c.respondedBy ? displayOwner(c.respondedBy) : "",
+      c.resolvedBy ? displayOwner(c.resolvedBy) : "",
       t?.outcome || "",
       (c.history || [])
         .map((h) =>
-          [stamp(h.closed), h.agent, h.outcome, h.rating || "Unrated"].join(
+          [stamp(h.closed), displayOwner(h.agent), h.outcome, h.rating || "Unrated"].join(
             " · ",
           ),
         )
@@ -115,7 +116,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
       [
         "References pending",
         cases.filter((t) => !t.sharedAt).length,
-        "/conversations?queue=Unshared",
+        "/tickets?view=Unshared",
       ],
     );
   else
@@ -206,7 +207,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
   const clear = !cases.some(
     (t) =>
       !t.sharedAt ||
-      (t.stage !== "closed" && t.correction) ||
+      (t.stage !== "closed" && (t.correction || t.salesApproval)) ||
       (t.destination && !t.accepted),
   );
   function detail(label: string) {
@@ -219,7 +220,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
             className="detail"
             href={"/conversations?id=" + h.chat}
           >
-            {stamp(h.closed)} · {h.rating}/5 · {h.agent}
+            {stamp(h.closed)} · {h.rating}/5 · {displayOwner(h.agent)}
           </Link>
         ));
     if (["On-time updates", "Missed commitments"].includes(label))
@@ -394,7 +395,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
           >
             <option value="">All performers</option>
             {actors.map((a) => (
-              <option key={a}>{a}</option>
+              <option key={a} value={a}>{displayOwner(a)}</option>
             ))}
           </select>
           <small>
@@ -477,10 +478,14 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
                   {[
                     ...metrics,
                     [
-                      "Approvals",
-                      cases.filter((t) => t.correction && t.stage !== "closed")
-                        .length,
-                      "/tickets?view=Approvals",
+                      "Ticket Approvals",
+                      cases.filter(t => t.salesApproval && !t.salesApproval.approvedAt && t.stage !== "closed").length,
+                      "/tickets?view=Ticket%20Approvals",
+                    ],
+                    [
+                      "Category Corrections",
+                      cases.filter(t => t.correction && t.stage !== "closed").length,
+                      "/tickets?view=Category%20Corrections",
                     ],
                     [
                       "Handoffs",
@@ -556,7 +561,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
                 first = responses.filter((c) => c.respondedBy === owner);
               return (
                 <div key={owner} className="detail">
-                  <strong>{owner}</strong>
+                  <strong>{displayOwner(owner)}</strong>
                   {owned.length} assigned · {owned.filter(waiting).length}{" "}
                   awaiting reply ·{" "}
                   {history.filter((h) => h.agent === owner).length} closed ·
@@ -595,7 +600,7 @@ export function ChatMetrics({ options,team=false }: { options?: Options;team?:bo
           {cases.map((t) => (
             <Link key={t.id} href={"/tickets/" + t.id} className="detail">
               <strong>
-                {t.id} · {t.owner}
+                {t.id} · {displayOwner(t.owner)}
               </strong>
               {t.delay}
               <small>
