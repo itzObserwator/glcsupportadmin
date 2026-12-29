@@ -116,15 +116,15 @@ export function TopBar({
             .filter(Boolean)
             .join(" · "),
         ]),
-        ...accounts.map((a) => [
+        ...(isAdmin ? [] : accounts).map((a) => [
           "/investors?id=" + a.id,
           ["User", a.name, a.id, a.role].join(" · "),
         ]),
         ...txns.map((t) => [
           "/transactions/" + t.txnId,
-          ["Payment", t.txnId, t.utr, t.userName].join(" · "),
+          ["Transaction", t.txnId, t.utr, t.userName].join(" · "),
         ]),
-        ...(desk.version === -1
+        ...(isAdmin ? [] : desk.version === -1
           ? [...evidence, ...previewRecords]
           : evidence
         ).map((r) => [
@@ -305,7 +305,9 @@ export function TopBar({
                 }}
                 className="control control-pill-search"
                 placeholder="Search…"
-                title="Search tickets, users, payments and pages"
+                title={isAdmin
+                  ? "Search tickets, conversations, transactions and pages"
+                  : "Search tickets, users, conversations, transactions and pages"}
               />
               <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] text-slate-600">
                 ⌘K

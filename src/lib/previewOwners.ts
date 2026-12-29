@@ -4,7 +4,7 @@ import { previewReasons } from "./desk";
 import { topics } from "./supportTopics";
 const owners=["","Demo agent","Asha Rao","Kiran Shah","Meera Patel","Support lead",...Object.values(topics).map(t=>t.queue)];
 function key(id:string){
- return /^(samantha|arjun|david|suresh|TKT-890[1-5]|CHAT-SL-10[12]|TKT-DEMO-SL-10[12])$/.test(id) && typeof document!=="undefined" && ["localhost","127.0.0.1"].includes(location.hostname) ? "glc-demo-owner-"+id : "";
+ return /^(samantha|arjun|david|suresh|TKT-890[1-8]|CHAT-SL-10[12]|TKT-DEMO-SL-10[12])$/.test(id) && typeof document!=="undefined" && ["localhost","127.0.0.1"].includes(location.hostname) ? "glc-demo-owner-"+id : "";
 }
 export function previewOwner(id:string){
  const name=key(id);
@@ -27,7 +27,7 @@ export function publishOwner(id:string,owner:string){
 
 // Only fixed demo tickets cross local ports. Never copy notes or messages.
 function approvalKey(id: string) {
-  return /^TKT-890[1-5]$/.test(id) && key(id) ? "glc-demo-sales-" + id : "";
+  return /^TKT-890[1-8]$/.test(id) && key(id) ? "glc-demo-sales-" + id : "";
 }
 
 export function publishApproval(id: string, requestedAt: number, approvedAt = 0, returned?: {reason: string; at: number}) {

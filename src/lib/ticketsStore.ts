@@ -480,20 +480,74 @@ const initialQueue =
           ][index] || "",
       }));
 
+// Local-only approval examples reuse existing account identities, not their claims.
+function sampleApproval(
+  id: string,
+  account: TicketItem,
+  priority: "Urgent" | "Normal" | "Low",
+  issue: string,
+  question: string,
+  response: string,
+  submitted: string,
+): TicketItem {
+  const requestedAt = Date.parse("2026-12-29T" + submitted + ":00+05:30");
+  const opened = requestedAt - 30 * 60_000;
+  const time = (at: number) => new Date(at).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit",
+  });
+  const by = "Demo agent";
+  const { submitter, submitterId, submitterEmail, submitterInitials, tier, roleLabel, origin, originType } = account;
+  return {
+    id, submitter, submitterId, submitterEmail, submitterInitials, tier, roleLabel, origin, originType,
+    issue, priority, topic: "general", category: "ops", stage: "open",
+    status: salesPending, statusVariant: "pending", owner: supportAdmin,
+    salesApproval: { by, requestedAt }, opened, updated: requestedAt, createdAt: "29 Dec 2026",
+    slaRisk: false, txnId: "", creditsBalance: 0, creditsToGrant: 0,
+    metric1Label: "", metric1Value: "", action1: "", action2: "", suggestedReplies: [],
+    messages: [
+      { id: id + "-question", sender: "user", author: submitter, at: opened, time: time(opened), text: question },
+      { id: id + "-reply", sender: "agent", author: by, at: requestedAt - 300_000,
+        time: time(requestedAt - 300_000), text: response },
+    ],
+    activityLog: [
+      { id: id + "-request", title: "Sent to Support Admin for approval", meta: by + " · " + time(requestedAt) },
+      { id: id + "-opened", title: "Ticket opened", meta: submitter + " · " + time(opened) },
+    ],
+  };
+}
+
+const approvalExamples = [
+  sampleApproval("TKT-8906", INITIAL_TICKETS[2], "Urgent",
+    "Confirm the reporting process for today’s field visits",
+    "My team finishes at 4 pm. How should I report visits while the app is offline?",
+    "I’ve checked the offline reporting steps and sent them to my supervisor for confirmation.", "11:15"),
+  sampleApproval("TKT-8907", INITIAL_TICKETS[0], "Normal",
+    "Clarify the monthly statement delivery schedule",
+    "When should I expect my monthly statement by email?",
+    "I’ve reviewed the delivery schedule and requested confirmation of the next mailing date.", "12:20"),
+  sampleApproval("TKT-8908", INITIAL_TICKETS[1], "Low",
+    "Share the agent onboarding guide in Telugu",
+    "Is the latest onboarding guide available in Telugu?",
+    "I found the Telugu guide and asked my supervisor to verify the edition before I share it.", "13:05"),
+];
+const previewQueue = [...initialQueue, ...approvalExamples];
+
 let cachedRaw: string | null = null;
 let cachedTickets: TicketItem[] = INITIAL_TICKETS;
 
 export function readTickets(): TicketItem[] {
-  if (typeof window === "undefined") return initialQueue;
+  if (typeof window === "undefined") return previewQueue;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return initialQueue;
+    if (!raw) return previewQueue;
     if (raw === cachedRaw) return cachedTickets;
+    const saved = JSON.parse(raw) as TicketItem[];
+    const missing = approvalExamples.filter(example => !saved.some(t => t.id === example.id));
+    cachedTickets = [...saved, ...missing];
     cachedRaw = raw;
-    cachedTickets = JSON.parse(raw) as TicketItem[];
     return cachedTickets;
   } catch {
-    return initialQueue;
+    return previewQueue;
   }
 }
 
@@ -571,7 +625,7 @@ function previewTicket(ticket: TicketItem): TicketItem {
   };
 }
 
-const serverInitialQueue = () => initialQueue;
+const serverInitialQueue = () => previewQueue;
 export function useTickets(): TicketItem[] {
   const local = useSyncExternalStore(
     subscribe,

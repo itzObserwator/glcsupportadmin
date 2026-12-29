@@ -1,3 +1,4 @@
+import { storedPriority } from "@/lib/ticketPriority";
 import {
   existsSync,
   mkdirSync,
@@ -317,7 +318,7 @@ export async function POST(req: Request) {
     ) {
       const limit =
         action === "raise" || action === "reopen"
-          ? now + ((t?.priority ?? b.priority) === "Urgent" ? 4 : 24) * 3600000
+          ? now + (storedPriority(t?.priority ?? b.priority) === "Urgent" ? 4 : 24) * 3600000
           : (t?.deadline ??
             t!.opened! + (t?.priority === "Urgent" ? 4 : 24) * 3600000);
       if (Number(b.followUp) > limit && b.followUp !== t?.followUp)
@@ -736,11 +737,11 @@ export async function POST(req: Request) {
         reference,
         reason,
         issue,
-        priority: b.priority === "Urgent" ? "Urgent" : "Normal",
+        priority: storedPriority(b.priority),
         followUp: due,
         commitments: [{ due }],
         deadlines: [
-          { at: now, due: now + (b.priority === "Urgent" ? 4 : 24) * 3600000 },
+          { at: now, due: now + (storedPriority(b.priority) === "Urgent" ? 4 : 24) * 3600000 },
         ],
         opened: now,
         updated: now,
@@ -884,7 +885,7 @@ export async function POST(req: Request) {
         t.owner = agent;
         c.owner = agent;
       } else if (state === "Priority") {
-        if (t.priority === b.priority) return view(s, user);
+        if (t.priority === storedPriority(b.priority)) return view(s, user);
         t.deadlines ??= [
           {
             at: t.opened!,
@@ -893,7 +894,7 @@ export async function POST(req: Request) {
               t.opened! + (t.priority === "Urgent" ? 4 : 24) * 3600000,
           },
         ];
-        t.priority = b.priority === "Urgent" ? "Urgent" : "Normal";
+        t.priority = storedPriority(b.priority);
         t.deadline =
           (t.reopens?.at(-1) ?? t.opened!) +
           (t.priority === "Urgent" ? 4 : 24) * 3600000;

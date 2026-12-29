@@ -57,7 +57,7 @@ export function AccountContext({
   return (
     <div className="stack">
       <div className="row between">
-        {!ticketSidebar && (
+        {!ticketSidebar && process.env.NEXT_PUBLIC_GLC_ADMIN !== "1" && (
           <Link className="text-link" href={"/investors?id=" + id}>
             {id} ↗
           </Link>

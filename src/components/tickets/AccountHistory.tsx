@@ -227,7 +227,7 @@ function HistoryDialog({
           key={tab}
           aria-label={tab}
         >
-          <div className="row"><input className="control" aria-label="Search account history" placeholder="Search messages, tickets or references" value={query} onChange={e=>search(e.target.value)}/>
+          <div className="row history-filters"><input className="control" aria-label="Search account history" placeholder="Search account history" value={query} onChange={e=>search(e.target.value)}/>
           <select className="control" aria-label="History period" value={period} onChange={e=>periodSet(e.target.value)}><option value="">All dates</option>{[7,30,90].map(n=><option key={n} value={n}>Last {n} days</option>)}<option value="custom">Custom range</option></select>
           {period === "custom" && <>
             <DatePicker label="From" max={to} value={from} onChange={setFrom} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { priorityLabel, storedPriority, ticketPriorities } from "@/lib/ticketPriority";
 import { Send, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -646,12 +647,13 @@ export function SupportReview({
                 update(
                   "Priority changed",
                   { priority: e.target.value },
-                  e.target.value,
+                  priorityLabel(e.target.value),
                 )
               }
             >
-              <option>Normal</option>
-              <option>Urgent</option>
+              {ticketPriorities.map(label => (
+                <option key={label} value={storedPriority(label)}>{label}</option>
+              ))}
             </select>
           </label>
           {ticket.destination && (

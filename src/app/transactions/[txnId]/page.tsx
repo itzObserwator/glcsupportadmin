@@ -36,6 +36,17 @@ function statusTagClass(status: TransactionRecord["status"]) {
   return "tag tag-compact warn";
 }
 
+const admin = process.env.NEXT_PUBLIC_GLC_ADMIN === "1";
+
+function TransactionAccount({ id, name }: { id: string; name?: string }) {
+  const label = name ? name + " · " + id : id;
+  return admin ? <span>{label}</span> : (
+    <Link className="text-link" href={"/investors?id=" + encodeURIComponent(id)}>
+      {label} ↗
+    </Link>
+  );
+}
+
 function AccountTransactionHistory({
   accountId,
   activeId,
@@ -108,7 +119,7 @@ function AccountTransactionHistory({
                   </span>
                   {eligible && (
                     <span className="tag tag-compact warn">
-                      Restore eligible
+                      {admin ? "Executive action required" : "Restore eligible"}
                     </span>
                   )}
                 </div>
@@ -157,13 +168,7 @@ export default function Transaction() {
           <div className="split">
             <section className="panel stack">
               <h2>{invoice.id}</h2>
-              <Link
-                className="text-link"
-                href={"/investors?id=" + invoice.account}
-              >
-                {accounts.find((a) => a.id === invoice.account)?.name} ·{" "}
-                {invoice.account} ↗
-              </Link>
+              <TransactionAccount id={invoice.account} name={accounts.find(a => a.id === invoice.account)?.name} />
               <MaintenanceSummary record={invoice} link={false} />
               {invoice.details.slice(1).map((line) => (
                 <p key={line}>{line}</p>
@@ -207,9 +212,7 @@ export default function Transaction() {
                 </h2>
                 <span className="tag">{t.status}</span>
               </div>
-              <Link className="text-link" href={"/investors?id=" + t.userId}>
-                {t.userName} · {t.userId}
-              </Link>
+              <TransactionAccount id={t.userId} name={t.userName} />
               <div className="detail">
                 <strong>
                   {t.type} · {t.timestamp}

@@ -770,6 +770,20 @@ function ExecutiveDashboard() {
             <button className="primary">Apply dates</button>
           </form>
         )}
+        {!periodTickets.length && !solved ? (
+          <section className="dashboard-panel analytics-empty" aria-label="Support analytics">
+            <div role="status">
+              <h2>No tickets opened or resolved</h2>
+              <p>{range} · Try a wider date range.</p>
+            </div>
+            {until - start < 30 * day && !editing && (
+              <button type="button" className="secondary" onClick={() => selectPeriod("Last 30 days")}>
+                Show last 30 days
+              </button>
+            )}
+          </section>
+        ) : (
+          <>
         <section className="dashboard-analytics" aria-label="Support analytics">
           <article className="dashboard-panel activity-panel">
             <div className="panel-heading">
@@ -778,10 +792,6 @@ function ExecutiveDashboard() {
                 <p>{range}</p>
               </div>
             </div>
-            {!indices.some((i) => openedCounts[i] || resolvedCounts[i]) ? (
-              <p className="empty-chart">No activity during this period.</p>
-            ) : (
-              <>
                 <div className="activity-legend">
                   <span>
                     <i />
@@ -974,8 +984,6 @@ function ExecutiveDashboard() {
                     ))}
                   </svg>
                 </div>
-              </>
-            )}
           </article>
 
           <article className="dashboard-panel channel-panel">
@@ -985,6 +993,9 @@ function ExecutiveDashboard() {
                 <p>{range}</p>
               </div>
             </div>
+            {!total ? (
+              <p className="empty-chart">No tickets opened for these user types. Try a wider date range.</p>
+            ) : (
             <div className="channel-body">
               <ul className="channel-legend">
                 {distribution.map((channel) => (
@@ -1032,7 +1043,7 @@ function ExecutiveDashboard() {
                   role="img"
                   aria-label={
                     total +
-                    " tickets · " +
+                    " tickets opened in selected period · " +
                     distribution.map((c) => c.name + " " + c.label).join(", ")
                   }
                 >
@@ -1072,16 +1083,6 @@ function ExecutiveDashboard() {
                       />
                     </filter>
                   </defs>
-                  {!total && (
-                    <circle
-                      cx="160"
-                      cy="160"
-                      r="125"
-                      fill="none"
-                      stroke="#eff3f6"
-                      strokeWidth="48"
-                    />
-                  )}
                   <g data-donut-slices="">
                     {slices
                       .slice()
@@ -1156,13 +1157,15 @@ function ExecutiveDashboard() {
                     y="186"
                     textAnchor="middle"
                     fill="#111"
-                    fontSize="16"
+                    fontSize="14"
                   >
-                    Total Tickets
+                    <tspan x="160">Tickets opened</tspan>
+                    <tspan x="160" dy="17">in selected period</tspan>
                   </text>
                 </svg>
               </div>
             </div>
+            )}
           </article>
         </section>
 
@@ -1178,7 +1181,7 @@ function ExecutiveDashboard() {
                   08–21 IST · {outside} outside · {unknown} undated
                 </p>
               </div>
-              <div className="heatmap-legend" aria-label="Tickets per hour">
+              {periodTickets.length > outside && <div className="heatmap-legend" aria-label="Tickets per hour">
                 <span>0</span>
                 {[1, 2, 3, 4, 5].map((level) => (
                   <i
@@ -1186,9 +1189,13 @@ function ExecutiveDashboard() {
                     style={{ background: HEAT_COLORS[Math.min(level, 5)] }}
                   />
                 ))}
-                <span>{Math.max(0, ...HEATMAP.flat())}</span>
-              </div>
+                <span>{peak}</span>
+              </div>}
             </div>
+            {periodTickets.length === outside ? (
+              <p className="empty-chart">No tickets opened during these hours. Try a wider date range.</p>
+            ) : (
+              <>
             <small className="md:hidden">Scroll horizontally for later hours →</small>
             <div className="heatmap-scroll" tabIndex={0} aria-label="Hourly volume">
               <div className="heatmap-grid">
@@ -1248,6 +1255,8 @@ function ExecutiveDashboard() {
                 </>
               )}
             </div>
+              </>
+            )}
           </article>
           <article className="dashboard-panel solved-panel">
             <div className="panel-heading">
@@ -1279,13 +1288,10 @@ function ExecutiveDashboard() {
                 </div>
               </dl>
             )}
-            <div className="solved-chart relative">
-              {solved === 0 ? (
-                <p className="absolute inset-x-6 top-1/3 text-center text-slate-600">
-                  No dated resolutions in this period
-                </p>
-              ) : (
-                <>
+            {solved === 0 ? (
+              <p className="empty-chart">No tickets resolved. Try a wider date range.</p>
+            ) : (
+              <div className="solved-chart relative">
                   <div className="solved-axis">
                     {[4, 3, 2, 1, 0]
                       .map((i) => i * solvedStep)
@@ -1323,11 +1329,12 @@ function ExecutiveDashboard() {
                       </div>
                     ))}
                   </div>
-                </>
-              )}
-            </div>
+              </div>
+            )}
           </article>
         </section>
+          </>
+        )}
       </div>
     </AppShell>
   );

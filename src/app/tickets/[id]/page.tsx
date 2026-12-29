@@ -1,4 +1,5 @@
 "use client";
+import { priorityLabel } from "@/lib/ticketPriority";
 import { displayOwner, supportAdmin } from "@/lib/desk";
 import { accounts } from "@/lib/accounts";
 import {accountId} from "@/lib/workspace";
@@ -236,7 +237,7 @@ function Case({ ticket: t }: { ticket: TicketItem }) {
           <div className="stack">
             <h2 className="section-title">{t.id}</h2>
             <small>
-              Saved in this tab only · {t.priority} priority ·{" "}
+              Saved in this tab only · {priorityLabel(t.priority)} priority ·{" "}
               {displayOwner(t.owner)}
             </small>
             <strong>
