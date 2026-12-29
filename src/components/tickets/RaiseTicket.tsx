@@ -1,4 +1,5 @@
 "use client";
+import { storedPriority, ticketPriorities } from "@/lib/ticketPriority";
 import { displayOwner } from "@/lib/desk";
 import { previewAgent } from "@/lib/previewChat";
 import Link from "next/link";
@@ -247,10 +248,11 @@ export function RaiseTicket({
               <select
                 name="priority"
                 className="control"
-                defaultValue={draft.priority}
+                defaultValue={storedPriority(draft.priority)}
               >
-                <option>Normal</option>
-                <option>Urgent</option>
+                {ticketPriorities.map(label => (
+                  <option key={label} value={storedPriority(label)}>{label}</option>
+                ))}
               </select>
             </label>
             {canAssign ? (

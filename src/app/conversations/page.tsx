@@ -304,10 +304,11 @@ export default function Conversations() {
                   : "Select a conversation"}
               </h2>
               <p className="muted">
-                Reply here first. Raise a ticket only when investigation needs
-                more time.
+                {process.env.NEXT_PUBLIC_GLC_ADMIN === "1"
+                  ? "Select a conversation to review its messages or assign it to an executive."
+                  : "Reply here first. Raise a ticket only when investigation needs more time."}
               </p>
-              {account && (
+              {account && process.env.NEXT_PUBLIC_GLC_ADMIN !== "1" && (
                 <Link className="text-link" href={"/investors?id=" + account}>
                   View account and chat invitations →
                 </Link>
@@ -411,10 +412,8 @@ function Conversation({
   const active = !!agent && !c.closed;
   const canAccept = !admin && active && !c.owner;
   const canAssign = admin && active && !t?.salesApproval;
-  const canTakeOver = admin && active && !t?.salesApproval && !!c.owner && c.owner !== agent;
   const hasMoreActions =
     canAccept ||
-    canTakeOver ||
     (!!c.closed && (!!c.sample || !!d.agent));
   return (
     <>
@@ -501,24 +500,6 @@ function Conversation({
                       }}
                     >
                       Accept chat
-                    </button>
-                  )}
-                  {canTakeOver && (
-                    <button
-                      className="secondary w-full"
-                      onClick={async () => {
-                        if (moreMenu.current) moreMenu.current.open = false;
-                        if (
-                          await confirmAction(
-                            "Take over this conversation from " + displayOwner(c.owner) + "?",
-                            "Take over chat",
-                            "Take over",
-                          )
-                        )
-                          void run("assign", { owner: agent });
-                      }}
-                    >
-                      Take over
                     </button>
                   )}
                   {c.closed && c.sample && (

@@ -1,3 +1,4 @@
+import { storedPriority } from "@/lib/ticketPriority";
 import { includePreviewHistory } from "./previewHistory";
 import { restoreGrant } from "./creditRestoration";
 import { accounts, reasons } from "./accounts";
@@ -148,7 +149,7 @@ export function previewAction(
       chat.reference = reference;
       const account = accounts.find((a) => a.id === chat.account)!;
       const due = future();
-      const priority = fields.priority === "Urgent" ? "Urgent" : "Normal";
+      const priority = storedPriority(fields.priority);
       const sample: TicketItem = {
         id: "TKT-DEMO-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
         chatId: id,

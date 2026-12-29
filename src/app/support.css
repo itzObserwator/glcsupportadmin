@@ -793,11 +793,20 @@ dialog label {
   }
 }
 
-.empty-chart {
-  display: grid;
-  place-items: center;
-  min-height: 200px;
-  color: #526d85;
+.analytics-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 24px;
+}
+.analytics-empty h2 { font-weight: 600 }
+.analytics-empty p, .empty-chart { color: #526d85; margin-top: 8px }
+.dashboard-content article:has(> .empty-chart) {
+  min-height: 0;
+  align-self: start;
 }
 @media (max-width: 600px) {
   .dashboard-analytics .channel-panel {
@@ -939,18 +948,14 @@ dialog label {
   margin: -5px;
   scroll-padding-inline: 5px;
 }
-.ticket-tabs a,
-.ticket-filter-toggle {
+.ticket-tabs a {
   flex-shrink: 0;
   white-space: nowrap;
 }
-.ticket-filter-toggle[aria-expanded="true"] {
-  background: #eaf4fc;
-  color: #12649f;
-  border-color: #8bbde3;
-}
-.ticket-filter-toggle[aria-expanded="true"] svg:last-child {
-  transform: rotate(180deg);
+.ticket-navigation .ticket-priority-filter {
+  flex: 0 0 auto;
+  width: 150px;
+  border-radius: 22px;
 }
 .ticket-badges {
   display: flex;
@@ -979,12 +984,8 @@ dialog label {
     color: #12649f;
     font-weight: 600;
   }
-  .ticket-filter-toggle {
-    padding: 8px 11px;
-  }
-  #ticket-filters select {
-    flex-basis: 100%;
-  }
+  .ticket-navigation .ticket-priority-filter { width: 134px }
+  .ticket-navigation .ticket-status-select { min-width: 0 }
 }
 
 @media (min-width: 761px) {
@@ -1555,4 +1556,12 @@ dialog[aria-label="Account history"].history-wide { max-width: 1240px }
   .history-transactions .txn-toggle { display: block; min-height: 40px }
   .history-transactions .txn-label { display: block; margin-bottom: 4px }
   .history-transactions tbody td:nth-child(3) { max-width: 135px }
+}
+
+@media (max-width: 767px) {
+  .row.history-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .history-filters > :is(.control, .date-field) { width: 100%; min-width: 0 }
 }

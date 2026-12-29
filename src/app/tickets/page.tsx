@@ -4,11 +4,11 @@ import { age as elapsed } from "@/lib/desk";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { SlidersHorizontal, ChevronDown } from "lucide-react";
+import { priorityLabel, ticketPriorities } from "@/lib/ticketPriority";
 import { AppShell } from "@/components/layout/AppShell";
 import { TopBar } from "@/components/layout/TopBar";
 import { previewAgent } from "@/lib/previewChat";
-import { teams, waiting } from "@/lib/desk";
+import { waiting } from "@/lib/desk";
 import { useDesk } from "@/lib/deskClient";
 import { useTickets, type TicketItem } from "@/lib/ticketsStore";
 import { topics, topicKeys, ticketTopic } from "@/lib/supportTopics";
@@ -24,16 +24,18 @@ import {
   overSevenDays,
 } from "@/lib/workspace";
 
-const tabs = ["Open", "In Progress", "Waiting", "Escalated", "Closed", "All"];
-const filterGroups = [
-  { label: "Deadlines", views: ["Due soon", "Overdue", "Over 7 days"] },
-  {
-    label: "Customer actions",
-    views: ["Needs reply", "Follow-up due", "Unshared references"],
-  },
-  { label: "Admin review", views: ["Ticket Approvals", "Category Corrections", "Handoffs"] },
+const tabs = ["Open", "Ticket Approvals", "Closed", "All"];
+function tabLabel(tab: string) {
+  if (tab === "All") return "All Tickets";
+  if (tab === "Ticket Approvals") return "Awaiting Approval";
+  return tab;
+}
+// Keep existing dashboard links and bookmarked statuses available as removable filters.
+const actionViews = [
+  "In Progress", "Waiting", "Escalated",
+  "Due soon", "Overdue", "Over 7 days", "Needs reply", "Follow-up due",
+  "Unshared references", "Ticket Approvals", "Category Corrections", "Handoffs",
 ];
-const actionViews = filterGroups.flatMap((group) => group.views);
 function actionView(value: string | null) {
   if (value === "Approvals") return "Ticket Approvals";
   if (value === "Breached") return "Overdue";
@@ -49,20 +51,23 @@ export default function Tickets() {
   const [search, set] = useState(params.get("q") || ""),
     [area, choose] = useState(params.get("area") || ""),
     [owner, assign] = useState(params.get("owner") || "All owners"),
-    [level, rate] = useState(params.get("level") || "All priorities"),
+    [level, rate] = useState(() => {
+      const value = params.get("level");
+      return value && value !== "All priorities" ? priorityLabel(value) : "";
+    }),
     [order, sort] = useState(params.get("order") || "Nearest deadline");
   const router = useRouter();
-  const admin = process.env.NEXT_PUBLIC_GLC_ADMIN === "1";
-  const approvals = admin && ["approvals", "sales"].includes(params.get("queue") || "");
-  const requested = approvals ? "Open" : params.get("view") || "Open";
-  const tab = tabs.includes(requested) ? requested : "Open";
-  const focus =
-    tab === "Closed"
-      ? ""
-      : actionView(params.get("focus")) || actionView(requested);
+  const requested = params.get("view") || "Open";
+  const action = actionView(params.get("focus")) || actionView(requested);
+  const approvalView = ["approvals", "sales"].includes(params.get("queue") || "") ||
+    action === "Ticket Approvals" || requested === "Ticket Approvals";
+  const approvals = false;
+  const tab = approvalView
+    ? "Ticket Approvals"
+    : tabs.includes(requested) ? requested : "Open";
+  const focus = tab === "Closed" || action === "Ticket Approvals" ? "" : action;
   const now = useClock();
   const tickets = useTickets();
-  const [more, toggle] = useState(false);
   const filterKey = [approvals, tab, focus, search, area, owner, level, order].join("|");
   const [limitState, setLimitState] = useState({ key: filterKey, count: 25 });
   const limit = limitState.key === filterKey ? limitState.count : 25;
@@ -75,13 +80,6 @@ export default function Tickets() {
   }
   const extra = ["tier", "from", "to", "origin"].filter((k) => params.get(k));
   const selectedArea = topicKeys.find((k) => k === area);
-  const filters = [
-    focus,
-    area,
-    owner === "All owners" ? "" : owner,
-    level === "All priorities" ? "" : level,
-    ...extra,
-  ].filter(Boolean).length;
   function queue(view: string, anchor = "", action = focus, approvalQueue = approvals) {
     const query = new URLSearchParams(params);
     for (const [k, v] of Object.entries({
@@ -134,7 +132,7 @@ export default function Tickets() {
       (!params.get("to") || opened(t) <= Number(params.get("to"))) &&
       (!params.get("origin") || t.origin === params.get("origin")) &&
       (!area || ticketTopic(t) === area) &&
-      (level === "All priorities" || priority(t) === level) &&
+      (!level || priorityLabel(priority(t)) === level) &&
       (owner === "All owners" ||
         (owner === "Unassigned"
           ? !t.owner
@@ -200,9 +198,8 @@ export default function Tickets() {
   }
   const scoped = approvals ? base.filter(t => matches(t, "Ticket Approvals")) : base;
   const filtered = focus ? scoped.filter(t => matches(t, focus)) : scoped;
-  const matchingPending = filtered.filter(t => matches(t, "Ticket Approvals")).length;
   const statusLabel = (v: string) =>
-    (v === "Open" ? "Open" : v === "All" ? "All statuses" : v) +
+    tabLabel(v) +
     " (" +
     (v === "Closed" ? base : filtered).filter((t) => matches(t, v)).length +
     ")";
@@ -221,7 +218,7 @@ export default function Tickets() {
       <TopBar title="Tickets" />
       <div className="workspace">
         <div className="ticket-navigation">
-          {approvals || focus === "Ticket Approvals" ? (
+          {approvals ? (
             <h2 className="section-title approval-queue-title">Pending ticket approvals</h2>
           ) : (
             <>
@@ -254,42 +251,21 @@ export default function Tickets() {
               </select>
             </>
           )}
-          {admin && (
-            <nav className="ticket-queues" aria-label="Ticket queues">
-              <Link
-                href={queue("Open", "", "", false)}
-                aria-current={!approvals ? "page" : undefined}
-                scroll={false}
-              >
-                All Tickets
-              </Link>
-              <Link
-                href={queue("Open", "", focus === "Ticket Approvals" ? "" : focus, true)}
-                aria-current={approvals ? "page" : undefined}
-                scroll={false}
-              >
-                Ticket Approvals <span>{matchingPending !== pending.length
-                  ? matchingPending + " of " + pending.length
-                  : pending.length}</span>
-              </Link>
-            </nav>
-          )}
-          <button
-            className="secondary ticket-filter-toggle"
-            aria-expanded={more}
-            aria-controls="ticket-filters"
-            onClick={() => toggle(!more)}
+          <select
+            className="control ticket-priority-filter"
+            aria-label="Priority"
+            value={level}
+            onChange={e => rate(e.target.value)}
           >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-            Filters{filters > 0 ? " (" + filters + ")" : ""}
-            <ChevronDown size={15} aria-hidden="true" />
-          </button>
+            <option value="">All priorities</option>
+            {ticketPriorities.map(label => <option key={label}>{label}</option>)}
+          </select>
         </div>
         <div className="panel stack">
           <div className="row between">
             <strong aria-live="polite">
               {desk.agent ? "Shared" : "Sample · local only"} ·{" "}
-              {approvals ? "Ticket Approvals" : tab === "All" ? "All statuses" : tab}
+              {approvals ? "Ticket Approvals" : tabLabel(tab)}
               {focus && " · " + focus} ({list.length}{approvals && " of " + pending.length + " pending"})
             </strong>
             <div className="row">
@@ -302,7 +278,7 @@ export default function Tickets() {
                   set("");
                   choose("");
                   assign("All owners");
-                  rate("All priorities");
+                  rate("");
                   sort("Nearest deadline");
                   router.replace(approvals ? "/tickets?queue=approvals" : "/tickets", { scroll: false });
                 }}
@@ -338,7 +314,7 @@ export default function Tickets() {
               onChange={(e) => set(e.target.value)}
             />
           </div>
-          {!more && filters > 0 && (
+          {(area || owner !== "All owners" || focus) && (
             <div className="row">
               {area && (
                 <button className="text-link" onClick={() => choose("")}>
@@ -353,14 +329,6 @@ export default function Tickets() {
                   Clear {displayOwner(owner)} ×
                 </button>
               )}
-              {level !== "All priorities" && (
-                <button
-                  className="text-link"
-                  onClick={() => rate("All priorities")}
-                >
-                  Clear {level} ×
-                </button>
-              )}
               {focus && (
                 <Link
                   className="text-link"
@@ -372,105 +340,9 @@ export default function Tickets() {
               )}
             </div>
           )}
-          <div id="ticket-filters" hidden={!more}>
-            <div className="row">
-              <select
-                className="control"
-                aria-label="Deadline or action"
-                value={focus}
-                onChange={(e) =>
-                  router.push(
-                    queue(tab === "Closed" ? "Open" : tab, "", e.target.value),
-                    { scroll: false },
-                  )
-                }
-              >
-                <option value="">All deadlines and actions</option>
-                {focus === "SLA Risk" && (
-                  <option value="SLA Risk">SLA risk</option>
-                )}
-                {filterGroups.map((group) => (
-                  <optgroup key={group.label} label={group.label}>
-                    {group.views.filter(view => !approvals || view !== "Ticket Approvals").map((view) => (
-                      <option key={view} value={view}>
-                        {view} (
-                        {
-                          scoped.filter(
-                            (t) =>
-                              matches(t, tab === "Closed" ? "Open" : tab) &&
-                              matches(t, view),
-                          ).length
-                        }
-                        )
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <select
-                className="control"
-                aria-label="Support area"
-                value={area}
-                onChange={(e) => choose(e.target.value)}
-              >
-                <option value="">All support areas</option>
-                {topicKeys.map((k) => (
-                  <option value={k} key={k}>
-                    {topics[k].label}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="control"
-                aria-label="Owner"
-                value={owner}
-                onChange={(e) => assign(e.target.value)}
-              >
-                {Array.from(
-                  new Set([
-                    "All owners",
-                    "Mine",
-                    "Unassigned",
-                    ...desk.agents,
-                    ...teams,
-                    ...tickets.map((t) => t.owner).filter(Boolean),
-                  ]),
-                ).map((x) => (
-                  <option key={x} value={x}>{displayOwner(x)}</option>
-                ))}
-              </select>
-              <select
-                className="control"
-                aria-label="Priority"
-                value={level}
-                onChange={(e) => rate(e.target.value)}
-              >
-                <option>All priorities</option>
-                <option>Urgent</option>
-                <option>Normal</option>
-              </select>
-              <select
-                className="control"
-                aria-label="Sort tickets"
-                value={order}
-                onChange={(e) => sort(e.target.value)}
-              >
-                <option>Nearest deadline</option>
-                <option>Oldest first</option>
-                <option>Last updated</option>
-              </select>
-            </div>
-            <p className="muted mt-3">
-              {tab === "Closed"
-                ? "Deadline and action filters switch to open tickets."
-                : "Open includes every unresolved ticket. In Progress shows tickets in review."}{" "}
-              Due soon covers the last hour before the deadline. Overdue means
-              the deadline has passed.
-            </p>
-          </div>
           {!list.length && (
             <p className="py-6 text-center text-sm text-[#5c7488]">
-              {approvals && !pending.length
+              {approvalView && !pending.length
                 ? "No tickets are awaiting approval."
                 : "No tickets match these filters."}
             </p>
@@ -506,9 +378,9 @@ export default function Tickets() {
                     {stamp(since(t))}
                   </small>
                 )}
-                {priority(t) !== "Urgent" && (
+                {(priority(t) !== "Urgent" || t.stage === "closed") && (
                   <small className="ticket-priority-mobile">
-                    {priority(t)}
+                    {priorityLabel(priority(t))}
                   </small>
                 )}
                 {t.submitter}
@@ -550,7 +422,7 @@ export default function Tickets() {
                   {t.stage !== "closed" && (
                     <>
                       {priority(t) === "Urgent" && (
-                        <span className="tag ticket-alert">Urgent</span>
+                        <span className="tag ticket-alert">High</span>
                       )}
                       {matches(t, "Due soon") && (
                         <span className="tag warn">Due soon</span>
@@ -582,7 +454,7 @@ export default function Tickets() {
                         (t.acceptedAt ? " · " + stamp(t.acceptedAt) : "")}
                   </small>
                 )}
-                {priority(t) !== "Urgent" && <small>{priority(t)}</small>}
+                {(priority(t) !== "Urgent" || t.stage === "closed") && <small>{priorityLabel(priority(t))}</small>}
               </div>
               <div className={atRisk(t, now) ? "text-amber-800" : ""}>
                 {t.stage !== "closed" && (
